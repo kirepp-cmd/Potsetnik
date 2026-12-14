@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="mk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="format-detection" content="telephone=no">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem('color-scheme');
+      if (savedScheme === 'light' || savedScheme === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+        document.documentElement.setAttribute('data-theme', savedScheme);
+      }
+    } catch (e) {}
+  </script>
+  <meta name="theme-color" content="#0f2b5b" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Локален офлајн потсетник за сообраќајна полиција: ЗБСП, ЗВ, ЗЛК и ЗППЈРМ со оригинален текст од законите.">
+
+  <!-- iOS / Android Mobile Web App (PWA) -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Потсетник">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="shortcut icon" href="icons/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+
+  <title>Потсетник — ЗБСП • ЗВ • ЗЛК</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- ====================================================================
+         PAGE 1: ПОЧЕТНА (HOME HUB)
+         ==================================================================== -->
+    <div id="pageHome" class="app-page is-active" data-page="home">
+      <header class="app-header app-header-simple">
+        <div class="header-top header-top-flush">
+          <div class="brand">
+            <div class="brand-badge" aria-hidden="true">
+              <img src="icons/icon-192.png" alt="" class="brand-badge-img" width="40" height="40">
+            </div>
+            <div class="brand-text">
+              <h1 class="app-title">Потсетник</h1>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <button type="button" class="icon-btn js-theme-toggle" aria-label="Промени тема" title="Светла / Темна тема">
+              <span class="theme-icon-to-dark">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+                <span class="sr-only">Префрли на темна тема</span>
+              </span>
+              <span class="theme-icon-to-light">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="5"/>
+                  <line x1="12" y1="1" x2="12" y2="3"/>
+                  <line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/>
+                  <line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                <span class="sr-only">Префрли на светла тема</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="home-main">
+        <!-- Primary Navigation Modules -->
+        <section class="home-section" aria-label="Категории">
+          <div class="module-grid">
+            <!-- Module 1: Потсетник -->
+            <button type="button" class="module-card module-card-primary" data-go-page="potsetnik">
+              <div class="module-card-top">
+                <div class="module-icon icon-potsetnik" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2L4 5v6c0 5.25 3.4 10.1 8 11.5 4.6-1.4 8-6.25 8-11.5V5l-8-3z"/>
+                    <path d="M9 12l2 2 4-4"/>
+                  </svg>
+                </div>
+                <span class="module-arrow" aria-hidden="true">→</span>
+              </div>
+              <div class="module-title">Потсетник</div>
+              <p class="module-desc">
+                Сите внесени членови, глоби во евра и денари, забрани (3–12м) и целосен оригинален текст од законите.
+              </p>
+              <div class="module-tags">
+                <span class="mtag mtag-zbsp">ЗБСП <span id="homeTagZbsp">158</span></span>
+                <span class="mtag mtag-zv">ЗВ <span id="homeTagZv">20</span></span>
+                <span class="mtag mtag-zlk">ЗЛК / ЈРМ <span id="homeTagZlk">8</span></span>
+                <span class="mtag mtag-kz">КЗ <span id="homeTagKz">2</span></span>
+              </div>
+            </button>
+
+            <!-- Module 2: Напреден потсетник -->
+            <button type="button" class="module-card module-card-advanced" data-go-page="napreden">
+              <div class="module-card-top">
+                <div class="module-icon icon-advanced" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+                    <line x1="8" y1="7" x2="16" y2="7"/>
+                    <line x1="8" y1="11" x2="16" y2="11"/>
+                    <line x1="8" y1="15" x2="13" y2="15"/>
+                  </svg>
+                </div>
+                <span class="module-arrow" aria-hidden="true">→</span>
+              </div>
+              <div class="module-title">Напреден потсетник</div>
+              <p class="module-desc">
+                Сите целосни закони од базите подредени во посебни категории — пребарување по член, текст, глоби во евра/денари и забрани.
+              </p>
+              <div class="module-tags">
+                <span class="mtag mtag-zbsp">ЗБСП <span id="homeAdvTagZbsp">437</span></span>
+                <span class="mtag mtag-zv">ЗВ <span id="homeAdvTagZv">149</span></span>
+                <span class="mtag mtag-zlk">ЗЛК / ЈРМ <span id="homeAdvTagZlk">72</span></span>
+                <span class="mtag mtag-kz">КЗ <span id="homeAdvTagKz">552</span></span>
+              </div>
+            </button>
+
+            <!-- Module 3: Постапка за превземање на УПС и поважни изрази -->
+            <button type="button" class="module-card module-card-postapka" data-go-page="postapka">
+              <div class="module-card-top">
+                <div class="module-icon icon-postapka" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 11l3 3L22 4"/>
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                  </svg>
+                </div>
+                <span class="module-arrow" aria-hidden="true">→</span>
+              </div>
+              <div class="module-title">Постапка за превземање на УПС и поважни изрази</div>
+              <p class="module-desc">
+                Оперативен прирачник (безобѕирно, исклучување чл. 341–344, опрема, дозволи, брзини) и 17 поважни изрази од ЗБСП и ЗВ.
+              </p>
+              <div class="module-tags">
+                <span class="mtag mtag-zv"><span id="homePostapkaCount">6</span> постапки</span>
+                <span class="mtag mtag-izrazi"><span id="homeIzraziCount">17</span> изрази</span>
+                <span class="mtag mtag-neutral">A− / A+</span>
+              </div>
+            </button>
+
+            <!-- Module 4: За нас -->
+            <button type="button" class="module-card module-card-info" data-go-page="zanas">
+              <div class="module-card-top">
+                <div class="module-icon icon-about" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="12" y1="16" x2="12" y2="12"/>
+                    <line x1="12" y1="8" x2="12.01" y2="8"/>
+                  </svg>
+                </div>
+                <span class="module-arrow" aria-hidden="true">→</span>
+              </div>
+              <div class="module-title">За нас</div>
+              <p class="module-desc">
+                Информации за апликацијата, вклучени закони, статус на локалната база и упатство за инсталација на iPhone и Android.
+              </p>
+              <div class="module-tags">
+                <span class="mtag mtag-neutral">Инфо и база</span>
+                <span class="mtag mtag-neutral">iOS &amp; Android PWA</span>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        <!-- Quick Shortcuts into Потсетник -->
+        <section class="home-section" aria-labelledby="homeQuickTitle">
+          <h2 class="home-section-title" id="homeQuickTitle">Брз пристап во Потсетник</h2>
+          <div class="quick-grid">
+            <button type="button" class="quick-tile qt-zbsp" data-quick-law="zbsp">
+              <span class="qt-code">ЗБСП</span>
+              <span class="qt-label">Безбедност во сообраќај</span>
+            </button>
+            <button type="button" class="quick-tile qt-zv" data-quick-law="zv">
+              <span class="qt-code">ЗВ</span>
+              <span class="qt-label">Закон за возила</span>
+            </button>
+            <button type="button" class="quick-tile qt-zlk" data-quick-law="zlk_jrm">
+              <span class="qt-code">ЗЛК / ЈРМ</span>
+              <span class="qt-label">Лична карта и ЈРМ</span>
+            </button>
+            <button type="button" class="quick-tile qt-ban" data-quick-measure="zabrana">
+              <span class="qt-code">🚫 Забрани</span>
+              <span class="qt-label">Мерки 3–12 месеци</span>
+            </button>
+            <button type="button" class="quick-tile qt-seizure" data-quick-measure="odzemanje">
+              <span class="qt-code">⛔ Одземање</span>
+              <span class="qt-label">Л.Е.В. 30 дена</span>
+            </button>
+            <button type="button" class="quick-tile qt-fav" data-quick-fav="true">
+              <span class="qt-code">★ Омилени</span>
+              <span class="qt-label" id="homeFavLabel">Зачувани членови</span>
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ====================================================================
+         PAGE 2: ПОТСЕТИНК (TRAFFIC POLICE REMINDER)
+         ==================================================================== -->
+    <div id="pagePotsetnik" class="app-page" data-page="potsetnik" hidden>
+      <header class="app-header" id="appHeader">
+        <div class="header-top">
+          <div class="brand">
+            <button type="button" class="icon-btn back-home-btn" data-go-page="home" aria-label="Назад на почетна" title="Назад на почетна">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+            </button>
+            <div class="brand-text">
+              <h1 class="app-title">Сообраќаен Потсетник</h1>
+              <p class="app-subtitle">
+                <span class="offline-dot" aria-hidden="true"></span>
+                <span class="js-db-status">Локална база • ЗБСП • ЗВ • ЗЛК</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <button type="button" class="icon-btn" id="btnCategories" aria-label="Категории" title="Брз избор на категорија">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="3" y1="6" x2="21" y2="6"/>
+                <line x1="3" y1="12" x2="15" y2="12"/>
+                <line x1="3" y1="18" x2="18" y2="18"/>
+              </svg>
+            </button>
+
+            <button type="button" class="icon-btn js-theme-toggle" id="btnTheme" aria-label="Промени тема" title="Светла / Темна тема">
+              <span class="theme-icon-to-dark">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+                <span class="sr-only">Префрли на темна тема</span>
+              </span>
+              <span class="theme-icon-to-light">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="5"/>
+                  <line x1="12" y1="1" x2="12" y2="3"/>
+                  <line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/>
+                  <line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                <span class="sr-only">Префрли на светла тема</span>
+              </span>
+            </button>
+
+            <button type="button" class="icon-btn" id="btnInfo" data-go-page="zanas" aria-label="За нас и инфо" title="За нас и информации">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="16" x2="12" y2="12"/>
+                <line x1="12" y1="8" x2="12.01" y2="8"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Instant Search -->
+        <div class="search-wrap">
+          <label for="searchInput" class="sr-only">Брзо пребарување на член, поим или глоба</label>
+          <svg class="search-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input
+            type="search"
+            id="searchInput"
+            class="search-input"
+            placeholder="Член (35, 228), поим (алкохол, brzina) или глоба..."
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="search"
+          >
+          <button type="button" id="btnClearSearch" class="search-clear" aria-label="Исчисти пребарување" hidden>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Law Segmented Tabs -->
+        <nav class="law-tabs law-tabs-5" aria-label="Филтер по закон" id="lawTabs">
+          <button type="button" class="law-tab is-active" data-law="all" aria-pressed="true">
+            <span>Сите</span> <span class="tab-count" id="countAll">0</span>
+          </button>
+          <button type="button" class="law-tab" data-law="zbsp" aria-pressed="false">
+            <span>ЗБСП</span> <span class="tab-count" id="countZbsp">0</span>
+          </button>
+          <button type="button" class="law-tab" data-law="zv" aria-pressed="false">
+            <span>ЗВ</span> <span class="tab-count" id="countZv">0</span>
+          </button>
+          <button type="button" class="law-tab" data-law="zlk_jrm" aria-pressed="false">
+            <span>ЗЛК/ЈРМ</span> <span class="tab-count" id="countZlk">0</span>
+          </button>
+          <button type="button" class="law-tab" data-law="kz" aria-pressed="false">
+            <span>КЗ</span> <span class="tab-count" id="countKz">0</span>
+          </button>
+        </nav>
+
+        <!-- Quick Action Chips -->
+        <div class="filter-chips" id="filterChips" role="toolbar" aria-label="Брзи филтри">
+          <button type="button" class="chip chip-category" id="chipCategory">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M4 6h16M4 12h10M4 18h6"/>
+            </svg>
+            <span id="chipCategoryLabel">Категорија: Сите</span>
+          </button>
+
+          <button type="button" class="chip chip-ban" id="chipBan" data-filter="zabrana" aria-pressed="false">
+            <span class="chip-dot dot-red" aria-hidden="true"></span>
+            Забрана 3–12м
+          </button>
+
+          <button type="button" class="chip chip-seizure" id="chipSeizure" data-filter="odzemanje" aria-pressed="false">
+            <span class="chip-dot dot-amber" aria-hidden="true"></span>
+            Одземање 30д
+          </button>
+
+          <button type="button" class="chip chip-fav" id="chipFav" data-filter="favorites" aria-pressed="false">
+            <span aria-hidden="true">★</span>
+            Омилени <span id="favCountBadge"></span>
+          </button>
+
+          <button type="button" class="chip chip-reset" id="chipReset" hidden>
+            ✕ Ресетирај
+          </button>
+        </div>
+      </header>
+
+      <!-- Results Summary Bar & View Switcher -->
+      <div class="results-bar" id="resultsBar">
+        <span id="resultsCount" aria-live="polite">Се вчитува базата...</span>
+        <div class="view-switcher" id="viewSwitcher" role="group" aria-label="Начин на приказ">
+          <button type="button" class="view-btn is-active" data-view="cards" aria-pressed="true" title="Приказ со картички">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="7" rx="2"/>
+              <rect x="3" y="13" width="18" height="7" rx="2"/>
+            </svg>
+            <span>Картички</span>
+          </button>
+          <button type="button" class="view-btn" data-view="table" aria-pressed="false" title="Табеларен приказ">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <line x1="3" y1="9" x2="21" y2="9"/>
+              <line x1="3" y1="15" x2="21" y2="15"/>
+              <line x1="9" y1="9" x2="9" y2="21"/>
+            </svg>
+            <span>Табела</span>
+          </button>
+          <button type="button" class="view-btn" data-view="compact" aria-pressed="false" title="Компактен список">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="18" x2="20" y2="18"/>
+            </svg>
+            <span>Листа</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Reminder List -->
+      <main class="main-content" id="mainContent">
+        <div id="entriesContainer" class="entries-container"></div>
+
+        <div id="emptyState" class="empty-state" hidden>
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              <line x1="8" y1="11" x2="14" y2="11"/>
+            </svg>
+          </div>
+          <h2>Нема пронајдени одредби</h2>
+          <p id="emptyStateHint">Обидете се со друг број на член (пр. 35, 228), клучен збор (алкохол, brzina, појас) или износ на глоба.</p>
+          <button type="button" class="btn-primary" id="btnEmptyReset">Прикажи ги сите одредби</button>
+        </div>
+      </main>
+    </div>
+
+    <!-- ====================================================================
+         PAGE 3: НАПРЕДЕН ПОТСЕТИНК (FULL CSV DATABASES BY CATEGORIES)
+         ==================================================================== -->
+    <div id="pageAdvanced" class="app-page" data-page="napreden" hidden>
+      <header class="app-header" id="advHeader">
+        <div class="header-top">
+          <div class="brand">
+            <button type="button" class="icon-btn back-home-btn" data-go-page="home" aria-label="Назад на почетна" title="Назад на почетна">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+            </button>
+            <div class="brand-text">
+              <h1 class="app-title">Напреден Потсетник</h1>
+              <p class="app-subtitle">
+                <span class="offline-dot" aria-hidden="true"></span>
+                <span id="advSubtitle">Целосни бази • 1210 членови</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <button type="button" class="icon-btn" id="advBtnCategories" aria-label="Категории" title="Брз избор на категорија">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="3" y1="6" x2="21" y2="6"/>
+                <line x1="3" y1="12" x2="15" y2="12"/>
+                <line x1="3" y1="18" x2="18" y2="18"/>
+              </svg>
+            </button>
+
+            <button type="button" class="icon-btn js-theme-toggle" aria-label="Промени тема" title="Светла / Темна тема">
+              <span class="theme-icon-to-dark">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+                <span class="sr-only">Префрли на темна тема</span>
+              </span>
+              <span class="theme-icon-to-light">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="5"/>
+                  <line x1="12" y1="1" x2="12" y2="3"/>
+                  <line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/>
+                  <line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                <span class="sr-only">Префрли на светла тема</span>
+              </span>
+            </button>
+
+            <button type="button" class="icon-btn" data-go-page="zanas" aria-label="За нас и инфо" title="За нас и информации">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="16" x2="12" y2="12"/>
+                <line x1="12" y1="8" x2="12.01" y2="8"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Instant Search (searches article, title, category, chapter, fines & full text) -->
+        <div class="search-wrap">
+          <label for="advSearchInput" class="sr-only">Пребарај низ сите закони</label>
+          <svg class="search-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input
+            type="search"
+            id="advSearchInput"
+            class="search-input"
+            placeholder="Член (35, 228, 297-а), наслов, категорија, глоба или текст..."
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="search"
+          >
+          <button type="button" id="advBtnClearSearch" class="search-clear" aria-label="Исчисти пребарување" hidden>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Law Segmented Tabs -->
+        <nav class="law-tabs law-tabs-5" aria-label="Филтер по закон (напреден)" id="advLawTabs">
+          <button type="button" class="law-tab is-active" data-law="all" aria-pressed="true">
+            <span>Сите</span> <span class="tab-count" id="advCountAll">0</span>
+          </button>
+          <button type="button" class="law-tab" data-law="zbsp" aria-pressed="false">
+            <span>ЗБСП</span> <span class="tab-count" id="advCountZbsp">0</span>
+          </button>
+          <button type="button" class="law-tab" data-law="zv" aria-pressed="false">
+            <span>ЗВ</span> <span class="tab-count" id="advCountZv">0</span>
+          </button>
+          <button type="button" class="law-tab" data-law="zlk_jrm" aria-pressed="false">
+            <span>ЗЛК/ЈРМ</span> <span class="tab-count" id="advCountZlk">0</span>
+          </button>
+          <button type="button" class="law-tab" data-law="kz" aria-pressed="false">
+            <span>КЗ</span> <span class="tab-count" id="advCountKz">0</span>
+          </button>
+        </nav>
+
+        <!-- Quick Action Chips -->
+        <div class="filter-chips" id="advFilterChips" role="toolbar" aria-label="Брзи филтри (напреден)">
+          <button type="button" class="chip chip-category" id="advChipCategory">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M4 6h16M4 12h10M4 18h6"/>
+            </svg>
+            <span id="advChipCategoryLabel">Категорија: Сите</span>
+          </button>
+
+          <button type="button" class="chip chip-fines" id="advChipFines" aria-pressed="false">
+            <span class="chip-dot dot-green" aria-hidden="true"></span>
+            Со глоба (€)
+          </button>
+
+          <button type="button" class="chip chip-ban" id="advChipBan" aria-pressed="false">
+            <span class="chip-dot dot-red" aria-hidden="true"></span>
+            Забрана
+          </button>
+
+          <button type="button" class="chip chip-fav" id="advChipFav" aria-pressed="false">
+            <span aria-hidden="true">★</span>
+            Омилени <span id="advFavCountBadge"></span>
+          </button>
+
+          <button type="button" class="chip chip-reset" id="advChipReset" hidden>
+            ✕ Ресетирај
+          </button>
+        </div>
+      </header>
+
+      <!-- Results Summary Bar & View Switcher -->
+      <div class="results-bar" id="advResultsBar">
+        <span id="advResultsCount" aria-live="polite">Се вчитува базата...</span>
+        <div class="view-switcher" id="advViewSwitcher" role="group" aria-label="Начин на приказ (напреден)">
+          <button type="button" class="view-btn is-active" data-view="cards" aria-pressed="true" title="Приказ со картички">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="7" rx="2"/>
+              <rect x="3" y="13" width="18" height="7" rx="2"/>
+            </svg>
+            <span>Картички</span>
+          </button>
+          <button type="button" class="view-btn" data-view="table" aria-pressed="false" title="Табеларен приказ">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <line x1="3" y1="9" x2="21" y2="9"/>
+              <line x1="3" y1="15" x2="21" y2="15"/>
+              <line x1="9" y1="9" x2="9" y2="21"/>
+            </svg>
+            <span>Табела</span>
+          </button>
+          <button type="button" class="view-btn" data-view="compact" aria-pressed="false" title="Компактен список">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <line x1="4" y1="6" x2="20" y2="6"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="18" x2="20" y2="18"/>
+            </svg>
+            <span>Листа</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Advanced Articles List -->
+      <main class="main-content" id="advMainContent">
+        <div id="advEntriesContainer" class="entries-container"></div>
+
+        <div id="advEmptyState" class="empty-state" hidden>
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              <line x1="8" y1="11" x2="14" y2="11"/>
+            </svg>
+          </div>
+          <h2>Нема пронајдени членови</h2>
+          <p>Обидете се со друг број на член (пр. 35, 228, 381), поим (алкохол, brzina, таблици) или ресетирајте ги филтрите.</p>
+          <button type="button" class="btn-primary" id="advBtnEmptyReset">Прикажи ги сите членови</button>
+        </div>
+      </main>
+    </div>
+
+    <!-- ====================================================================
+         PAGE 4: ПОСТАПКА ЗА ПРЕВЗЕМАЊЕ НА УПС И ПОВАЖНИ ИЗРАЗИ (IN-APP READER)
+         ==================================================================== -->
+    <div id="pagePostapka" class="app-page" data-page="postapka" hidden>
+      <header class="app-header">
+        <div class="header-top">
+          <div class="brand">
+            <button type="button" class="icon-btn back-home-btn" data-go-page="home" aria-label="Назад на почетна" title="Назад на почетна">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+            </button>
+            <div class="brand-text">
+              <h1 class="app-title">Постапка и изрази</h1>
+              <p class="app-subtitle">
+                <span class="offline-dot" aria-hidden="true"></span>
+                <span id="postapkaSubtitle">Прирачник • 7 целини</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <div class="doc-font-controls" role="group" aria-label="Големина на текст">
+              <button type="button" class="doc-font-btn js-doc-font-down" aria-label="Намали текст" title="Намали текст">A−</button>
+              <button type="button" class="doc-font-pct js-doc-font-reset" aria-label="Стандардна големина" title="Ресетирај големина">100%</button>
+              <button type="button" class="doc-font-btn js-doc-font-up" aria-label="Зголеми текст" title="Зголеми текст">A+</button>
+            </div>
+
+            <button type="button" class="icon-btn js-theme-toggle" aria-label="Промени тема" title="Светла / Темна тема">
+              <span class="theme-icon-to-dark">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+                <span class="sr-only">Префрли на темна тема</span>
+              </span>
+              <span class="theme-icon-to-light">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="5"/>
+                  <line x1="12" y1="1" x2="12" y2="3"/>
+                  <line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/>
+                  <line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                <span class="sr-only">Префрли на светла тема</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="search-wrap">
+          <label for="postapkaSearchInput" class="sr-only">Пребарај низ постапката на УПС и поважните изрази</label>
+          <svg class="search-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input
+            type="search"
+            id="postapkaSearchInput"
+            class="search-input"
+            placeholder="Пребарај (безобѕирно, 344, опрема, мопед, автопат)..."
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="search"
+          >
+          <button type="button" id="postapkaBtnClear" class="search-clear" aria-label="Исчисти пребарување" hidden>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Quick Section Jump Chips (all 7 sections visible at once in 2 compact rows) -->
+        <div class="filter-chips filter-chips-wrap" id="postapkaChips" role="toolbar" aria-label="Поглавја и изрази"></div>
+      </header>
+
+      <main class="reader-main">
+        <div id="postapkaContainer" class="doc-sections-list"></div>
+        <div id="postapkaEmptyState" class="empty-state" hidden>
+          <h2>Нема пронајден текст</h2>
+          <p>Обидете се со друг поим (безобѕирно, 341, 344, опрема, категорија, брзина, мопед, паркирање).</p>
+          <button type="button" class="btn-primary" id="postapkaBtnReset">Прикажи сè</button>
+        </div>
+      </main>
+    </div>
+
+    <!-- ====================================================================
+         PAGE 5: ЗА НАС (APP INFO & OFFLINE GUIDE)
+         ==================================================================== -->
+    <div id="pageAbout" class="app-page" data-page="zanas" hidden>
+      <header class="app-header app-header-simple">
+        <div class="header-top header-top-flush">
+          <div class="brand">
+            <button type="button" class="icon-btn back-home-btn" data-go-page="home" aria-label="Назад на почетна" title="Назад на почетна">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+            </button>
+            <div class="brand-text">
+              <h1 class="app-title">За нас</h1>
+              <p class="app-subtitle">Информации за апликацијата и базата</p>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <button type="button" class="icon-btn js-theme-toggle" aria-label="Промени тема" title="Светла / Темна тема">
+              <span class="theme-icon-to-dark">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+                <span class="sr-only">Префрли на темна тема</span>
+              </span>
+              <span class="theme-icon-to-light">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="5"/>
+                  <line x1="12" y1="1" x2="12" y2="3"/>
+                  <line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/>
+                  <line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                <span class="sr-only">Префрли на светла тема</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="about-main">
+        <!-- App Identity Card -->
+        <section class="about-hero-card">
+          <div class="about-shield" aria-hidden="true">
+            <img src="icons/icon-192.png" alt="" class="about-shield-img" width="68" height="68">
+          </div>
+          <h2>Сообраќаен Потсетник</h2>
+          <p class="about-version" id="aboutVersion">Верзија 2026.7 • v2026-30 (14-Dec-2026) • Локална офлајн PWA апликација</p>
+          <p class="about-lead">
+            Мобилната веб апликација е наменета за брза и ефикасна теренска работа на полициските службеници. Истиот овозможува моментално пребарување на најважните прекршоци, глоби и санкции прикажано во евра и приближна денарска вредност. Мерките на забрана и директен увид во оригиналниот текст на законите.
+          </p>
+        </section>
+
+        <!-- Authors Card -->
+        <section class="info-card authors-card">
+          <h2>За Авторите</h2>
+          <div class="authors-list">
+            <div class="author-item">
+              <span class="author-name">Кирил Жежоски</span>
+              <button type="button" class="author-email" data-copy-email="kirepp@gmail.com" title="Копирај е-маил">(kirepp@gmail.com)</button>
+            </div>
+            <div class="author-item">
+              <span class="author-name">Стефан Митаноски</span>
+              <button type="button" class="author-email" data-copy-email="stefanmitanoskiii@gmail.com" title="Копирај е-маил">(stefanmitanoskiii@gmail.com)</button>
+            </div>
+          </div>
+          <div class="authors-unit">ОД ОВР - ПРИЛЕП</div>
+        </section>
+
+        <!-- Local Database Stats -->
+        <section class="info-card">
+          <h2>Статус на локалната база</h2>
+          <div class="stats-grid" id="infoStatsGrid"></div>
+          <p class="info-note" id="idbStatusNote">
+            Локална база v2026.7 е активна и зачувана во меморијата на телефонот (IndexedDB). Работи 100% без интернет. Закони и измени согласно 01.01.2027 година.
+          </p>
+        </section>
+
+        <!-- Included Laws -->
+        <section class="info-card">
+          <h2>Вклучени закони во базата</h2>
+          <ul class="law-source-list">
+            <li>
+              <span class="mtag mtag-zbsp">ЗБСП</span>
+              <div>
+                <strong>Закон за безбедност на сообраќајот на патиштата (2026)</strong>
+                <span>158 внесени потсетник-одредби • 437 целосни членови</span>
+              </div>
+            </li>
+            <li>
+              <span class="mtag mtag-zv">ЗВ</span>
+              <div>
+                <strong>Закон за возила (2026)</strong>
+                <span>20 внесени потсетник-одредби • 149 целосни членови</span>
+              </div>
+            </li>
+            <li>
+              <span class="mtag mtag-zlk">ЗЛК</span>
+              <div>
+                <strong>Закон за личната карта (2023)</strong>
+                <span>1 потсетник-одредба со шаблон • 29 целосни членови</span>
+              </div>
+            </li>
+            <li>
+              <span class="mtag mtag-zlk">ЗППЈРМ</span>
+              <div>
+                <strong>Закон за прекршоци против јавниот ред и мир (2025)</strong>
+                <span>7 клучни одредби со шаблони • 43 целосни членови</span>
+              </div>
+            </li>
+            <li>
+              <span class="mtag mtag-kz">КЗ</span>
+              <div>
+                <strong>Кривичен законик (2026)</strong>
+                <span>552 целосни членови во Напреден потсетник (10 категории)</span>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <!-- Installation Guides -->
+        <section class="info-card">
+          <h2>Инсталација на iPhone (iOS Safari)</h2>
+          <ol class="install-steps">
+            <li>Отворете ја апликацијата во <strong>Safari</strong>.</li>
+            <li>Притиснете на копчето <strong>Сподели (Share)</strong> на дното на екранот.</li>
+            <li>Изберете <strong>„Додај на почетниот екран“ (Add to Home Screen)</strong>.</li>
+            <li>Апликацијата ќе се отвора на цел екран како мобилна апликација и ќе работи целосно офлајн.</li>
+          </ol>
+        </section>
+
+        <section class="info-card">
+          <h2>Инсталација на Android (Chrome)</h2>
+          <ol class="install-steps">
+            <li>Отворете ја апликацијата во <strong>Google Chrome</strong>.</li>
+            <li>Притиснете на менито <strong>⋮</strong> (горе десно) или банерот за инсталација.</li>
+            <li>Изберете <strong>„Инсталирај апликација“</strong> или <strong>„Додај на почетен екран“</strong>.</li>
+          </ol>
+          <button type="button" class="btn-primary full-width" id="btnInstallPwa" hidden>
+            Инсталирај на уред
+          </button>
+        </section>
+
+        <!-- Search Tips -->
+        <section class="info-card">
+          <h2>Совети за брзо користење</h2>
+          <ul class="tips-list">
+            <li>Внесете број на член (пр. <code>35</code>, <code>103-а</code>, <code>228</code>) или <code>35 ст 3</code>.</li>
+            <li>Поддржано е пишување и на <strong>латиница</strong> (пр. <code>brzina</code>, <code>alkohol</code>, <code>pojas</code>, <code>crveno</code>, <code>tablicki</code>).</li>
+            <li>Пребарувајте по глоба (пр. <code>250</code>, <code>500</code>), <code>забрана</code> или <code>одземање</code>.</li>
+            <li>Менувајте приказ меѓу <strong>Картички</strong>, <strong>Табела</strong> и <strong>Листа</strong>.</li>
+            <li>Кликнете на било која ставка за <strong>оригиналниот текст од законот</strong> и пресметка во денари (<code>1 € = 61,6 ден.</code>).</li>
+          </ul>
+        </section>
+
+        <div class="about-actions">
+          <button type="button" class="btn-primary full-width" data-go-page="potsetnik">
+            Отвори Сообраќаен Потсетник →
+          </button>
+          <button type="button" class="btn-secondary full-width" data-go-page="napreden">
+            Отвори Напреден Потсетник (1.210 членови) →
+          </button>
+        </div>
+      </main>
+    </div>
+
+    <!-- Floating Scroll-to-Top Button -->
+    <button type="button" id="btnScrollTop" class="fab-top" aria-label="Врати се најгоре" hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="18 15 12 9 6 15"/>
+      </svg>
+    </button>
+
+    <!-- Persistent Mobile Bottom Navigation -->
+    <nav class="bottom-nav" id="bottomNav" aria-label="Главна навигација">
+      <button type="button" class="bnav-btn is-active" data-go-page="home" aria-current="page">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5"/>
+          <path d="M5 9.5V20h14V9.5"/>
+        </svg>
+        <span>Почетна</span>
+      </button>
+
+      <button type="button" class="bnav-btn" data-go-page="potsetnik">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2L4 5v6c0 5.25 3.4 10.1 8 11.5 4.6-1.4 8-6.25 8-11.5V5l-8-3z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+        <span>Потсетник</span>
+      </button>
+
+      <button type="button" class="bnav-btn" data-go-page="napreden">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          <line x1="8" y1="8" x2="16" y2="8"/>
+          <line x1="8" y1="12" x2="14" y2="12"/>
+        </svg>
+        <span>Напреден</span>
+      </button>
+
+      <button type="button" class="bnav-btn" data-go-page="zanas">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="16" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12.01" y2="8"/>
+        </svg>
+        <span>За нас</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Original Full-Text Law Modal (<dialog>) -->
+  <dialog id="lawDialog" class="sheet-dialog" closedby="any" aria-labelledby="lawDialogTitle">
+    <div class="sheet-surface">
+      <div class="sheet-handle-wrap" aria-hidden="true"><div class="sheet-handle"></div></div>
+
+      <div class="sheet-header">
+        <div class="sheet-header-left">
+          <button type="button" class="icon-btn-sm" id="btnLawBack" aria-label="Назад кон претходен член" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"/>
+            </svg>
+          </button>
+          <div>
+            <div class="sheet-law-pill" id="lawDialogLawPill">ЗБСП (2026)</div>
+            <h1 class="sheet-title" id="lawDialogTitle">Член —</h1>
+          </div>
+        </div>
+
+        <div class="sheet-header-actions">
+          <div class="font-controls" role="group" aria-label="Големина на текст">
+            <button type="button" class="font-btn" id="btnFontDown" aria-label="Намали фонт">A−</button>
+            <button type="button" class="font-btn" id="btnFontUp" aria-label="Зголеми фонт">A+</button>
+          </div>
+          <button type="button" class="icon-btn-sm" id="btnDialogFav" aria-label="Додај во омилени" aria-pressed="false">
+            <span class="star-glyph" aria-hidden="true">☆</span>
+          </button>
+          <form method="dialog" class="inline-form">
+            <button type="submit" class="icon-btn-sm close-btn" aria-label="Затвори">✕</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="sheet-body" id="lawDialogBody"></div>
+
+      <div class="sheet-footer">
+        <button type="button" class="btn-secondary" id="btnCopyArticle">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          Копирај текст
+        </button>
+        <form method="dialog" class="inline-form flex-1">
+          <button type="submit" class="btn-primary full-width">Затвори</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Category Picker Modal (<dialog>) -->
+  <dialog id="catDialog" class="sheet-dialog sheet-compact" closedby="any" aria-labelledby="catDialogTitle">
+    <div class="sheet-surface">
+      <div class="sheet-handle-wrap" aria-hidden="true"><div class="sheet-handle"></div></div>
+      <div class="sheet-header">
+        <div>
+          <div class="sheet-law-pill">Брза навигација</div>
+          <h1 class="sheet-title" id="catDialogTitle">Категории</h1>
+        </div>
+        <form method="dialog" class="inline-form">
+          <button type="submit" class="icon-btn-sm close-btn" aria-label="Затвори">✕</button>
+        </form>
+      </div>
+      <div class="sheet-body" id="catDialogBody"></div>
+    </div>
+  </dialog>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Local Self-Contained Database (works 100% offline & over file://) -->
+  <script src="data/potsetnik-db.js"></script>
+  <script src="data/advanced-db.js"></script>
+  <script src="data/guides-db.js"></script>
+  <script src="data/laws-db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,2726 @@
+/* ==========================================================================
+   Сообраќаен Потсетник — Offline Mobile Web App (Android & iPhone)
+   100% Local Database (Word Potsetnik + Original CSV Laws) + IndexedDB + PWA
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  const DB = window.POTSETNIK_DB;
+  const ADV = window.ADVANCED_DB;
+  const GUIDES = window.GUIDES_DB;
+  const LAWS = window.LAWS_DB;
+
+  if (!DB || !LAWS) {
+    document.getElementById('resultsCount').textContent =
+      'Грешка: Локалната база не може да се вчита.';
+    return;
+  }
+
+  // ------------------------------------------------------------------------
+  // 1. State & Local Persistence
+  // ------------------------------------------------------------------------
+  const STORAGE_FAVS = 'potsetnik_favs_v1';
+  const STORAGE_ADV_FAVS = 'potsetnik_adv_favs_v1';
+  const STORAGE_FONT = 'potsetnik_font_v1';
+  const STORAGE_DOC_FONT = 'potsetnik_doc_font_v1';
+  const STORAGE_SCHEME = 'color-scheme';
+  const STORAGE_VIEW = 'potsetnik_view_v1';
+  const STORAGE_ADV_VIEW = 'potsetnik_adv_view_v1';
+  const EUR_TO_MKD = 61.6;
+
+  function loadFavSet(storageKey) {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveFavSet(storageKey, favSet) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify([...favSet]));
+    } catch {}
+  }
+
+  function loadFavs() {
+    return loadFavSet(STORAGE_FAVS);
+  }
+
+  function saveFavs(favSet) {
+    saveFavSet(STORAGE_FAVS, favSet);
+  }
+
+  function loadViewMode(storageKey) {
+    try {
+      const v = localStorage.getItem(storageKey);
+      return (v === 'cards' || v === 'table' || v === 'compact') ? v : 'cards';
+    } catch {
+      return 'cards';
+    }
+  }
+
+  const state = {
+    activePage: 'home',      // 'home' | 'potsetnik' | 'napreden' | 'zanas'
+    query: '',
+    lawFilter: 'all',        // 'all' | 'zbsp' | 'zv' | 'zlk_jrm'
+    categoryKey: '',         // '' or `${law}::${categoryName}`
+    measureFilter: '',       // '' | 'zabrana' | 'odzemanje'
+    onlyFavs: false,
+    viewMode: loadViewMode(STORAGE_VIEW),
+    favorites: loadFavs(),
+    collapsedCats: new Set(),
+    fontStep: (() => {
+      try {
+        const v = parseInt(localStorage.getItem(STORAGE_FONT), 10);
+        return Number.isNaN(v) ? 1 : Math.min(4, Math.max(0, v));
+      } catch {
+        return 1;
+      }
+    })(),
+    dialogHistory: [],       // Stack for cross-reference navigation inside modal
+    currentDialogCopyText: '',
+    currentDialogItemId: null,
+    currentDialogSource: null, // 'potsetnik' | 'napreden' | null
+    catDialogMode: 'potsetnik' // 'potsetnik' | 'napreden'
+  };
+
+  // Completely independent state for Напреден потсетник (does not touch Потсетник)
+  const advState = {
+    query: '',
+    lawFilter: 'all',        // 'all' | 'zbsp' | 'zv' | 'zlk_jrm'
+    categoryKey: '',         // '' or `${law}::${categoryName}`
+    onlyFines: false,
+    onlyBan: false,
+    onlyFavs: false,
+    viewMode: loadViewMode(STORAGE_ADV_VIEW),
+    favorites: loadFavSet(STORAGE_ADV_FAVS),
+    collapsedCats: new Set(),
+    hasRendered: false
+  };
+
+  const FONT_SIZES = ['0.95rem', '1.08rem', '1.22rem', '1.36rem', '1.52rem'];
+  const DOC_FONT_STEPS = [
+    { size: '0.88rem', pct: '85%' },
+    { size: '1.02rem', pct: '100%' },
+    { size: '1.16rem', pct: '115%' },
+    { size: '1.30rem', pct: '130%' },
+    { size: '1.44rem', pct: '145%' },
+    { size: '1.58rem', pct: '160%' }
+  ];
+
+  // Independent state for in-app document readers (Поважни изрази & Постапка на УПС)
+  const guideState = {
+    docFontStep: (() => {
+      try {
+        const v = parseInt(localStorage.getItem(STORAGE_DOC_FONT), 10);
+        return Number.isNaN(v) ? 1 : Math.min(DOC_FONT_STEPS.length - 1, Math.max(0, v));
+      } catch {
+        return 1;
+      }
+    })(),
+    izraziQuery: '',
+    izraziRendered: false,
+    postapkaQuery: '',
+    postapkaSectionId: '', // '' = all sections
+    postapkaRendered: false
+  };
+
+  // ------------------------------------------------------------------------
+  // 2. Macedonian Cyrillic <-> Latin Smart Search Normalization
+  // ------------------------------------------------------------------------
+  const DIGRAPH_MAP = [
+    ['dzh', 'џ'], ['dž', 'џ'], ['dj', 'џ'],
+    ['gj', 'ѓ'], ['kj', 'ќ'], ['lj', 'љ'], ['nj', 'њ'],
+    ['dz', 'ѕ'], ['zh', 'ж'], ['ch', 'ч'], ['sh', 'ш']
+  ];
+
+  const CHAR_MAP = {
+    a: 'а', b: 'б', v: 'в', g: 'г', d: 'д', e: 'е', z: 'з', i: 'и',
+    j: 'ј', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', r: 'р',
+    s: 'с', t: 'т', u: 'у', f: 'ф', h: 'х', c: 'ц',
+    'ž': 'ж', 'č': 'ч', 'š': 'ш', 'ć': 'ќ', 'đ': 'ѓ', 'w': 'в', 'y': 'ј'
+  };
+
+  function toCanonicalCyrillic(str) {
+    if (!str) return '';
+    let s = String(str).toLowerCase();
+    for (const [lat, cyr] of DIGRAPH_MAP) {
+      if (s.includes(lat)) s = s.split(lat).join(cyr);
+    }
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      out += CHAR_MAP[ch] || ch;
+    }
+    return out
+      .replace(/[„“”"«»'’`]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // Expand common police abbreviations in the Word doc for search indexing
+  const ABBREV_SYNONYMS = [
+    [/(?:^|\s)вд(?=\s|$)/g, ' вд возачка дозвола '],
+    [/(?:^|\s)л\.?\s*е\.?\s*в\.?(?=\s|$)/g, ' лев лесно електрично возило тротинет '],
+    [/тротинет/g, 'тротинет лесно електрично возило лев'],
+    [/(?:^|\s)мв(?=\s|$)/g, ' мв моторно возило '],
+    [/(?:^|\s)тмв(?=\s|$)/g, ' тмв товарно моторно возило камион '],
+    [/(?:^|\s)упс(?=\s|$)/g, ' упс полициски службеник полиција '],
+    [/(?:^|\s)сн(?=\s|$)/g, ' сн сообраќајна незгода несреќа '],
+    [/(?:^|\s)лк(?=\s|$)/g, ' лк лична карта легитимирање '],
+    [/(?:^|\s)јрм(?=\s|$)/g, ' јрм јавен ред и мир '],
+    [/(?:^|\s)сооб\.?(?=\s|$)/g, ' сооб сообраќаен сообраќајна сообраќај '],
+    [/(?:^|\s)рег\.?(?=\s|$)/g, ' рег регистарски регистрација таблички таблици '],
+    [/(?:^|\s)техн?\.?(?=\s|$)/g, ' техн технички преглед '],
+    [/жмигвец|жмиг/g, 'жмигвец жмигавец покажувач на правец трепкач']
+  ];
+
+  function expandSynonyms(canonicalText) {
+    let extra = canonicalText;
+    for (const [re, rep] of ABBREV_SYNONYMS) {
+      if (re.test(canonicalText)) extra += ' ' + rep;
+    }
+    return extra;
+  }
+
+  // Pre-index all 186 curated Word reminder items for 0ms instant filtering
+  const indexedItems = DB.items.map((item, idx) => {
+    const officialArt = LAWS[item.law]?.[item.articleKey] || null;
+    const artNoHyphen = item.articleKey.replace(/-/g, '');
+    const rawParts = [
+      item.citation,
+      item.wordArticle,
+      item.articleKey,
+      artNoHyphen,
+      `член ${item.articleKey}`,
+      `член ${artNoHyphen}`,
+      item.stav ? `${item.articleKey} ст ${item.stav}` : '',
+      item.stav ? `${artNoHyphen} ст ${item.stav}` : '',
+      item.stav ? `${item.articleKey} ${item.stav}` : '',
+      item.summary,
+      item.category,
+      item.lawLabel,
+      officialArt ? officialArt.lawName : '',
+      item.fine,
+      item.ban,
+      item.banShort,
+      item.template || '',
+      item.legalRef || '',
+      item.opNote || '',
+      officialArt ? officialArt.title : ''
+    ].join(' ');
+
+    const canonical = expandSynonyms(toCanonicalCyrillic(rawParts));
+    return {
+      ...item,
+      _idx: idx,
+      _artCanon: toCanonicalCyrillic(item.articleKey),
+      _artNoHyphen: toCanonicalCyrillic(artNoHyphen),
+      _summaryCanon: toCanonicalCyrillic(item.summary),
+      _catCanon: toCanonicalCyrillic(item.category),
+      _searchBlob: canonical,
+      _hasOfficialText: Boolean(officialArt)
+    };
+  });
+
+  // Pre-index metadata for all 658 articles in Напреден потсетник (full text indexed lazily on first search)
+  const indexedAdvItems = (ADV && ADV.items ? ADV.items : []).map((item, idx) => {
+    const officialArt = LAWS[item.law]?.[item.articleKey] || null;
+    const artNoHyphen = item.articleKey.replace(/-/g, '');
+    const metaParts = [
+      item.citation,
+      item.articleKey,
+      artNoHyphen,
+      `член ${item.articleKey}`,
+      `член ${artNoHyphen}`,
+      item.title,
+      item.category,
+      (item.tags || []).join(' '),
+      item.glava,
+      item.poglavje,
+      item.lawLabel,
+      officialArt ? officialArt.lawName : '',
+      item.fine,
+      item.fineShort,
+      item.hasBan ? 'забрана за управување забрана' : ''
+    ].join(' ');
+
+    return {
+      ...item,
+      _idx: idx,
+      _artCanon: toCanonicalCyrillic(item.articleKey),
+      _artNoHyphen: toCanonicalCyrillic(artNoHyphen),
+      _titleCanon: toCanonicalCyrillic(item.title),
+      _catCanon: toCanonicalCyrillic(`${item.category} ${(item.tags || []).join(' ')} ${item.poglavje}`),
+      _metaBlob: expandSynonyms(toCanonicalCyrillic(metaParts)),
+      _fullTextCanon: null
+    };
+  });
+
+  let advFullTextReady = false;
+  function ensureAdvFullTextIndexed() {
+    if (advFullTextReady) return;
+    advFullTextReady = true;
+    for (const item of indexedAdvItems) {
+      const art = LAWS[item.law]?.[item.articleKey];
+      item._fullTextCanon = art && art.text ? toCanonicalCyrillic(art.text) : '';
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // 3. DOM References
+  // ------------------------------------------------------------------------
+  const dom = {
+    pageHome: document.getElementById('pageHome'),
+    pagePotsetnik: document.getElementById('pagePotsetnik'),
+    pageAdvanced: document.getElementById('pageAdvanced'),
+    pagePostapka: document.getElementById('pagePostapka'),
+    pageAbout: document.getElementById('pageAbout'),
+    bottomNav: document.getElementById('bottomNav'),
+    homeStatTotal: document.getElementById('homeStatTotal'),
+    homeStatLaws: document.getElementById('homeStatLaws'),
+    homeTagZbsp: document.getElementById('homeTagZbsp'),
+    homeTagZv: document.getElementById('homeTagZv'),
+    homeTagZlk: document.getElementById('homeTagZlk'),
+    homeTagKz: document.getElementById('homeTagKz'),
+    homeAdvTagZbsp: document.getElementById('homeAdvTagZbsp'),
+    homeAdvTagZv: document.getElementById('homeAdvTagZv'),
+    homeAdvTagZlk: document.getElementById('homeAdvTagZlk'),
+    homeAdvTagKz: document.getElementById('homeAdvTagKz'),
+    homeIzraziCount: document.getElementById('homeIzraziCount'),
+    homePostapkaCount: document.getElementById('homePostapkaCount'),
+    homeFavLabel: document.getElementById('homeFavLabel'),
+    aboutVersion: document.getElementById('aboutVersion'),
+    dbStatusEls: document.querySelectorAll('.js-db-status'),
+    themeButtons: document.querySelectorAll('.js-theme-toggle'),
+    docFontDownBtns: document.querySelectorAll('.js-doc-font-down'),
+    docFontUpBtns: document.querySelectorAll('.js-doc-font-up'),
+    docFontResetBtns: document.querySelectorAll('.js-doc-font-reset'),
+
+    // Combined Reader Page (Постапка за превземање на УПС и поважни изрази)
+    postapkaSubtitle: document.getElementById('postapkaSubtitle'),
+    postapkaSearchInput: document.getElementById('postapkaSearchInput'),
+    postapkaBtnClear: document.getElementById('postapkaBtnClear'),
+    postapkaChips: document.getElementById('postapkaChips'),
+    postapkaContainer: document.getElementById('postapkaContainer'),
+    postapkaEmptyState: document.getElementById('postapkaEmptyState'),
+    postapkaBtnReset: document.getElementById('postapkaBtnReset'),
+
+    searchInput: document.getElementById('searchInput'),
+    btnClearSearch: document.getElementById('btnClearSearch'),
+    lawTabs: document.getElementById('lawTabs'),
+    countAll: document.getElementById('countAll'),
+    countZbsp: document.getElementById('countZbsp'),
+    countZv: document.getElementById('countZv'),
+    countZlk: document.getElementById('countZlk'),
+    countKz: document.getElementById('countKz'),
+    chipCategory: document.getElementById('chipCategory'),
+    chipCategoryLabel: document.getElementById('chipCategoryLabel'),
+    chipBan: document.getElementById('chipBan'),
+    chipSeizure: document.getElementById('chipSeizure'),
+    chipFav: document.getElementById('chipFav'),
+    favCountBadge: document.getElementById('favCountBadge'),
+    chipReset: document.getElementById('chipReset'),
+    resultsCount: document.getElementById('resultsCount'),
+    viewSwitcher: document.getElementById('viewSwitcher'),
+    entriesContainer: document.getElementById('entriesContainer'),
+    emptyState: document.getElementById('emptyState'),
+    btnEmptyReset: document.getElementById('btnEmptyReset'),
+    btnScrollTop: document.getElementById('btnScrollTop'),
+    btnCategories: document.getElementById('btnCategories'),
+
+    // Advanced Potsetnik Page elements (completely isolated from Потсетник)
+    advSubtitle: document.getElementById('advSubtitle'),
+    advBtnCategories: document.getElementById('advBtnCategories'),
+    advSearchInput: document.getElementById('advSearchInput'),
+    advBtnClearSearch: document.getElementById('advBtnClearSearch'),
+    advLawTabs: document.getElementById('advLawTabs'),
+    advCountAll: document.getElementById('advCountAll'),
+    advCountZbsp: document.getElementById('advCountZbsp'),
+    advCountZv: document.getElementById('advCountZv'),
+    advCountZlk: document.getElementById('advCountZlk'),
+    advCountKz: document.getElementById('advCountKz'),
+    advChipCategory: document.getElementById('advChipCategory'),
+    advChipCategoryLabel: document.getElementById('advChipCategoryLabel'),
+    advChipFines: document.getElementById('advChipFines'),
+    advChipBan: document.getElementById('advChipBan'),
+    advChipFav: document.getElementById('advChipFav'),
+    advFavCountBadge: document.getElementById('advFavCountBadge'),
+    advChipReset: document.getElementById('advChipReset'),
+    advResultsCount: document.getElementById('advResultsCount'),
+    advViewSwitcher: document.getElementById('advViewSwitcher'),
+    advEntriesContainer: document.getElementById('advEntriesContainer'),
+    advEmptyState: document.getElementById('advEmptyState'),
+    advBtnEmptyReset: document.getElementById('advBtnEmptyReset'),
+
+    // Dialogs
+    lawDialog: document.getElementById('lawDialog'),
+    lawDialogLawPill: document.getElementById('lawDialogLawPill'),
+    lawDialogTitle: document.getElementById('lawDialogTitle'),
+    lawDialogBody: document.getElementById('lawDialogBody'),
+    btnLawBack: document.getElementById('btnLawBack'),
+    btnFontDown: document.getElementById('btnFontDown'),
+    btnFontUp: document.getElementById('btnFontUp'),
+    btnDialogFav: document.getElementById('btnDialogFav'),
+    btnCopyArticle: document.getElementById('btnCopyArticle'),
+
+    catDialog: document.getElementById('catDialog'),
+    catDialogBody: document.getElementById('catDialogBody'),
+
+    // About Page elements
+    infoStatsGrid: document.getElementById('infoStatsGrid'),
+    idbStatusNote: document.getElementById('idbStatusNote'),
+    btnInstallPwa: document.getElementById('btnInstallPwa'),
+
+    toast: document.getElementById('toast')
+  };
+
+  // ------------------------------------------------------------------------
+  // 4. Utilities (HTML escaping, toast, clipboard, font size)
+  // ------------------------------------------------------------------------
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    dom.toast.textContent = msg;
+    dom.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      dom.toast.hidden = true;
+    }, 2200);
+  }
+
+  async function copyText(text, successMsg) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(successMsg || 'Копирано!');
+    } catch {
+      showToast('Неуспешно копирање');
+    }
+  }
+
+  function applyFontSize() {
+    document.documentElement.style.setProperty('--reader-font-size', FONT_SIZES[state.fontStep]);
+    try {
+      localStorage.setItem(STORAGE_FONT, String(state.fontStep));
+    } catch {}
+  }
+
+  function applyDocFontSize() {
+    const step = DOC_FONT_STEPS[guideState.docFontStep] || DOC_FONT_STEPS[1];
+    document.documentElement.style.setProperty('--doc-font-size', step.size);
+    dom.docFontResetBtns.forEach(btn => {
+      btn.textContent = step.pct;
+    });
+    dom.docFontDownBtns.forEach(btn => {
+      btn.disabled = guideState.docFontStep <= 0;
+    });
+    dom.docFontUpBtns.forEach(btn => {
+      btn.disabled = guideState.docFontStep >= DOC_FONT_STEPS.length - 1;
+    });
+    try {
+      localStorage.setItem(STORAGE_DOC_FONT, String(guideState.docFontStep));
+    } catch {}
+  }
+
+  function formatMkdInt(value) {
+    const rounded = Math.round(value);
+    return String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function parseEurAmount(str) {
+    // Handle Macedonian thousands dot (e.g. 1.000, 10.000) vs decimal comma/dot
+    if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(str)) {
+      return parseFloat(str.replace(/\./g, '').replace(',', '.'));
+    }
+    return parseFloat(str.replace(',', '.'));
+  }
+
+  // Convert any EUR fine string (e.g. "250 €", "15/35 €", "15–30 €",
+  // "100–1.000 €, 1.000–10.000 €", "300-500 € (ако е во група 700-1500 €)")
+  // to approximate MKD at 1 EUR = 61.6 MKD
+  function convertEurFineToMkd(fineStr) {
+    if (!fineStr) return '';
+    const numRe = /\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?/;
+    const fullRe = new RegExp(
+      `(${numRe.source})\\s*([-–/])\\s*(${numRe.source})\\s*€|(${numRe.source})\\s*€`,
+      'g'
+    );
+    const converted = fineStr.replace(fullRe, (_, a, sep, b, single) => {
+      if (single !== undefined) {
+        const val = parseEurAmount(single);
+        return `${formatMkdInt(val * EUR_TO_MKD)} ден.`;
+      }
+      const v1 = parseEurAmount(a);
+      const v2 = parseEurAmount(b);
+      const niceSep = sep === '/' ? ' / ' : '–';
+      return `${formatMkdInt(v1 * EUR_TO_MKD)}${niceSep}${formatMkdInt(v2 * EUR_TO_MKD)} ден.`;
+    });
+    if (converted === fineStr) return '';
+    return `≈ ${converted.replace(/\s*\(/g, ' (')}`;
+  }
+
+  // ------------------------------------------------------------------------
+  // 5. Color Scheme Toggle (Modern Web Guidance: dark-mode-toggle)
+  // ------------------------------------------------------------------------
+  const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+  const darkMql = window.matchMedia
+    ? window.matchMedia('(prefers-color-scheme: dark)')
+    : { matches: false };
+
+  function syncThemeDom(stored) {
+    if (stored === 'light' || stored === 'dark') {
+      colorSchemeMeta.content = stored;
+      document.documentElement.setAttribute('data-theme', stored);
+    } else {
+      colorSchemeMeta.content = 'light dark';
+      document.documentElement.removeAttribute('data-theme');
+    }
+  }
+
+  function getStoredScheme() {
+    try {
+      const v = localStorage.getItem(STORAGE_SCHEME);
+      return v === 'light' || v === 'dark' ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function getRenderedScheme() {
+    const stored = getStoredScheme();
+    if (stored) return stored;
+    return darkMql.matches ? 'dark' : 'light';
+  }
+
+  function toggleColorScheme() {
+    const current = getRenderedScheme();
+    const target = current === 'dark' ? 'light' : 'dark';
+    const system = darkMql.matches ? 'dark' : 'light';
+    try {
+      if (target === system) {
+        localStorage.removeItem(STORAGE_SCHEME);
+        syncThemeDom(null);
+      } else {
+        localStorage.setItem(STORAGE_SCHEME, target);
+        syncThemeDom(target);
+      }
+    } catch {
+      syncThemeDom(target);
+    }
+    showToast(target === 'dark' ? 'Ноќна (темна) тема' : 'Дневна (светла) тема');
+  }
+
+  syncThemeDom(getStoredScheme());
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_SCHEME) syncThemeDom(getStoredScheme());
+  });
+  darkMql.addEventListener('change', () => {
+    if (!getStoredScheme()) syncThemeDom(null);
+  });
+
+  // ------------------------------------------------------------------------
+  // 6. Native <dialog> Fallbacks (legacy showModal + iOS Safari closedby="any")
+  // ------------------------------------------------------------------------
+  for (const dlg of document.querySelectorAll('dialog')) {
+    if (typeof dlg.showModal !== 'function') {
+      dlg.classList.add('is-fallback-modal');
+      dlg.showModal = function () {
+        this.setAttribute('open', '');
+        this.open = true;
+      };
+      dlg.close = function (val) {
+        if (val !== undefined) this.returnValue = val;
+        this.removeAttribute('open');
+        this.open = false;
+        this.dispatchEvent(new Event('close'));
+      };
+      for (const form of dlg.querySelectorAll('form[method="dialog"]')) {
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          dlg.close();
+        });
+      }
+    }
+    dlg.addEventListener('close', () => {
+      dlg.returnValue = '';
+    });
+  }
+
+  if (typeof HTMLDialogElement === 'undefined' || !('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutside = (e, dlg) => {
+      const surface = dlg.querySelector('.sheet-surface') || dlg;
+      const r = surface.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dlg.addEventListener('pointerdown', (e) => {
+        pressedOutside = isOutside(e, dlg);
+      });
+      dlg.addEventListener('pointerup', (e) => {
+        if (pressedOutside && isOutside(e, dlg)) {
+          dlg.close();
+        }
+        pressedOutside = false;
+      });
+    }
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      for (const dlg of document.querySelectorAll('dialog.is-fallback-modal[open]')) {
+        dlg.close();
+      }
+    }
+  });
+
+  // ------------------------------------------------------------------------
+  // 7. Search & Filtering Engine
+  // ------------------------------------------------------------------------
+  function matchesLaw(item, lawFilter) {
+    if (lawFilter === 'all') return true;
+    if (lawFilter === 'zlk_jrm') return item.law === 'zlk' || item.law === 'zppjrm';
+    return item.law === lawFilter;
+  }
+
+  function scoreItem(item, tokens, rawCanonQuery) {
+    if (tokens.length === 0) return 1;
+
+    // Every token must match somewhere in the item's search blob
+    for (const tok of tokens) {
+      if (!item._searchBlob.includes(tok)) return 0;
+    }
+
+    let score = 10;
+    // Exact article number match boost (e.g. "35", "103а", "228")
+    const qArt = rawCanonQuery.replace(/^чл(?:ен)?\.?\s*/i, '').trim();
+    const qArtNoHyphen = qArt.replace(/-/g, '');
+    if (item._artCanon === qArt || item._artNoHyphen === qArtNoHyphen) {
+      score += 100;
+    } else if (
+      tokens.length >= 2 &&
+      (item._artCanon === tokens[0] || item._artNoHyphen === tokens[0].replace(/-/g, '')) &&
+      item.stav && String(item.stav) === tokens[tokens.length - 1]
+    ) {
+      score += 120;
+    } else if (item._artNoHyphen.startsWith(qArtNoHyphen) && /^\d/.test(qArtNoHyphen)) {
+      score += 45;
+    }
+
+    // Summary direct match boost
+    if (item._summaryCanon.includes(rawCanonQuery)) score += 35;
+    // Category direct match boost
+    if (item._catCanon.includes(rawCanonQuery)) score += 20;
+
+    return score;
+  }
+
+  function getFilteredItems() {
+    const rawCanon = toCanonicalCyrillic(state.query);
+    const cleanedQuery = rawCanon.replace(/[^a-zа-шѓѕјљњќџ0-9\-\/.,\s]/gi, ' ').trim();
+    const tokens = cleanedQuery
+      ? cleanedQuery.split(/\s+/).filter(t => t && t !== 'чл' && t !== 'член' && t !== 'ст' && t !== 'став')
+      : [];
+
+    const matched = [];
+    for (const item of indexedItems) {
+      if (!matchesLaw(item, state.lawFilter)) continue;
+      if (state.categoryKey && `${item.law}::${item.category}` !== state.categoryKey) continue;
+      if (state.measureFilter && item.banType !== state.measureFilter) continue;
+      if (state.onlyFavs && !state.favorites.has(item.id)) continue;
+
+      const score = scoreItem(item, tokens, cleanedQuery);
+      if (score > 0) {
+        matched.push({ item, score });
+      }
+    }
+
+    if (tokens.length > 0) {
+      // Keep strong article hits first, otherwise natural document order
+      matched.sort((a, b) => b.score - a.score || a.item._idx - b.item._idx);
+    }
+    return { results: matched.map(m => m.item), tokens };
+  }
+
+  // Highlight query matches in visible text safely
+  function highlightMatches(text, tokens) {
+    const safe = escapeHtml(text);
+    if (!tokens || tokens.length === 0) return safe;
+    const valid = tokens.filter(t => t.length >= 2).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (valid.length === 0) return safe;
+    try {
+      const re = new RegExp(`(${valid.join('|')})`, 'gi');
+      return safe.replace(re, '<mark class="hl">$1</mark>');
+    } catch {
+      return safe;
+    }
+  }
+
+  function hasActiveFilters() {
+    return Boolean(
+      state.query.trim() ||
+      state.lawFilter !== 'all' ||
+      state.categoryKey ||
+      state.measureFilter ||
+      state.onlyFavs
+    );
+  }
+
+  // ------------------------------------------------------------------------
+  // 8. Render Reminder List (Grouped by Word Categories)
+  // ------------------------------------------------------------------------
+  function renderList() {
+    const { results, tokens } = getFilteredItems();
+
+    // Update filter chrome states
+    dom.btnClearSearch.hidden = !state.query;
+    dom.chipBan.classList.toggle('is-active', state.measureFilter === 'zabrana');
+    dom.chipBan.setAttribute('aria-pressed', String(state.measureFilter === 'zabrana'));
+    dom.chipSeizure.classList.toggle('is-active', state.measureFilter === 'odzemanje');
+    dom.chipSeizure.setAttribute('aria-pressed', String(state.measureFilter === 'odzemanje'));
+    dom.chipFav.classList.toggle('is-active', state.onlyFavs);
+    dom.chipFav.setAttribute('aria-pressed', String(state.onlyFavs));
+    dom.favCountBadge.textContent = state.favorites.size > 0 ? `(${state.favorites.size})` : '';
+    dom.chipReset.hidden = !hasActiveFilters();
+
+    if (state.categoryKey) {
+      const catName = state.categoryKey.split('::')[1] || '';
+      const shortName = catName.length > 22 ? catName.slice(0, 21) + '…' : catName;
+      dom.chipCategoryLabel.textContent = shortName;
+      dom.chipCategory.classList.add('is-active');
+    } else {
+      dom.chipCategoryLabel.textContent = 'Категорија: Сите';
+      dom.chipCategory.classList.remove('is-active');
+    }
+
+    // Results bar
+    const totalShown = results.length;
+    dom.resultsCount.textContent =
+      totalShown === DB.items.length
+        ? `Прикажани сите ${totalShown} одредби`
+        : `Пронајдени ${totalShown} од ${DB.items.length} одредби`;
+
+    if (totalShown === 0) {
+      dom.entriesContainer.innerHTML = '';
+      dom.emptyState.hidden = false;
+      return;
+    }
+
+    dom.emptyState.hidden = true;
+
+    // Sync view switcher active state
+    if (dom.viewSwitcher) {
+      for (const vb of dom.viewSwitcher.querySelectorAll('.view-btn')) {
+        const active = vb.dataset.view === state.viewMode;
+        vb.classList.toggle('is-active', active);
+        vb.setAttribute('aria-pressed', String(active));
+      }
+    }
+
+    // Compact List View: flat, high-density list without collapsible category headers
+    if (state.viewMode === 'compact') {
+      const compactParts = ['<div class="compact-list">'];
+      results.forEach((item, idx) => {
+        const isFav = state.favorites.has(item.id);
+        const isDeferred = idx >= 18;
+        const rowClasses = [
+          'compact-row',
+          isDeferred ? 'is-deferred' : '',
+          item.banType === 'zabrana' ? 'has-ban' : '',
+          item.banType === 'odzemanje' ? 'has-seizure' : ''
+        ].filter(Boolean).join(' ');
+
+        const fineHigh = item.fineNum !== null && item.fineNum >= 250;
+        const fineHtml = item.fine
+          ? `<span class="table-fine-val${fineHigh ? ' fine-high' : ''}">${escapeHtml(item.fine)}</span>`
+          : `<span class="table-fine-val">Мерка</span>`;
+
+        let banInline = '';
+        if (item.banType === 'zabrana') {
+          banInline = `<span class="compact-ban-inline">🚫 ${escapeHtml(item.banShort || item.ban)}</span>`;
+        } else if (item.banType === 'odzemanje') {
+          banInline = `<span class="compact-ban-inline is-seizure">⛔ ${escapeHtml(item.banShort || item.ban)}</span>`;
+        }
+
+        compactParts.push(`
+          <div class="${rowClasses}" data-open-id="${escapeHtml(item.id)}" data-law="${escapeHtml(item.law)}" tabindex="0" role="button" aria-label="${escapeHtml(item.citation)} (${escapeHtml(item.category)}): ${escapeHtml(item.summary)}">
+            <div class="compact-main">
+              <div class="compact-meta">
+                <span class="compact-art">${highlightMatches(item.citation, tokens)}</span>
+                <span class="compact-law-dot">${escapeHtml(item.lawLabel)}</span>
+                <span class="compact-cat">${highlightMatches(item.category, tokens)}</span>
+              </div>
+              <div class="compact-text">${highlightMatches(item.summary, tokens)}${banInline}</div>
+            </div>
+            <div class="compact-right">
+              ${fineHtml}
+              <button
+                type="button"
+                class="star-btn${isFav ? ' is-fav' : ''}"
+                data-fav-id="${escapeHtml(item.id)}"
+                aria-label="${isFav ? 'Отстрани од омилени' : 'Додај во омилени'}"
+                aria-pressed="${isFav}"
+              >${isFav ? '★' : '☆'}</button>
+            </div>
+          </div>
+        `);
+      });
+      compactParts.push('</div>');
+      dom.entriesContainer.innerHTML = compactParts.join('');
+      return;
+    }
+
+    // Group results by category while preserving order (for Cards and Table views)
+    const groups = [];
+    const groupMap = new Map();
+    for (const item of results) {
+      const key = `${item.law}::${item.category}`;
+      let g = groupMap.get(key);
+      if (!g) {
+        g = { key, law: item.law, lawLabel: item.lawLabel, category: item.category, items: [] };
+        groupMap.set(key, g);
+        groups.push(g);
+      }
+      g.items.push(item);
+    }
+
+    let cardRenderIndex = 0;
+    const htmlParts = [];
+
+    for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+      const g = groups[gIdx];
+      const isCollapsed = state.collapsedCats.has(g.key);
+      const tagClass =
+        g.law === 'zbsp'
+          ? 'tag-zbsp'
+          : g.law === 'zv'
+            ? 'tag-zv'
+            : g.law === 'kz'
+              ? 'tag-kz'
+              : (g.law === 'zlk' || g.law === 'zppjrm')
+                ? 'tag-zlk'
+                : '';
+
+      htmlParts.push(`
+        <section class="category-group${isCollapsed ? ' is-collapsed' : ''}" data-cat-key="${escapeHtml(g.key)}" data-law="${escapeHtml(g.law)}">
+          <button type="button" class="category-header" data-toggle-cat="${escapeHtml(g.key)}" aria-expanded="${!isCollapsed}">
+            <span class="category-header-left">
+              <span class="category-law-tag ${tagClass}">${escapeHtml(g.lawLabel)}</span>
+              <span class="category-name">${escapeHtml(g.category)}</span>
+            </span>
+            <span class="category-header-right">
+              <span>${g.items.length}</span>
+              <svg class="cat-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </span>
+          </button>
+      `);
+
+      if (state.viewMode === 'table') {
+        const capId = `tbl-cap-${gIdx}`;
+        htmlParts.push(`
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="${capId}">
+            <table class="law-table">
+              <caption id="${capId}" class="sr-only">${escapeHtml(g.lawLabel)} — ${escapeHtml(g.category)}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Член</th>
+                  <th scope="col">Прекршок</th>
+                  <th scope="col" class="col-fine">Глоба</th>
+                  <th scope="col" class="col-star" aria-label="Омилени">★</th>
+                </tr>
+              </thead>
+              <tbody>
+        `);
+
+        for (const item of g.items) {
+          const isFav = state.favorites.has(item.id);
+          const isDeferred = cardRenderIndex >= 14;
+          cardRenderIndex++;
+
+          const rowClasses = [
+            isDeferred ? 'is-deferred' : '',
+            item.banType === 'zabrana' ? 'has-ban' : '',
+            item.banType === 'odzemanje' ? 'has-seizure' : ''
+          ].filter(Boolean).join(' ');
+
+          const fineHigh = item.fineNum !== null && item.fineNum >= 250;
+          const fineHtml = item.fine
+            ? `<span class="table-fine-val${fineHigh ? ' fine-high' : ''}">${escapeHtml(item.fine)}</span>`
+            : `<span class="table-fine-val">Мерка</span>`;
+
+          const subBadges = [];
+          if (item.banType === 'zabrana') {
+            subBadges.push(`<span class="measure-pill is-ban">🚫 ${escapeHtml(item.banShort || item.ban)}</span>`);
+          } else if (item.banType === 'odzemanje') {
+            subBadges.push(`<span class="measure-pill is-seizure">⛔ ${escapeHtml(item.banShort || item.ban)}</span>`);
+          }
+          if (item.opNote) {
+            subBadges.push(`<span class="measure-pill is-note">📝 ${escapeHtml(item.opNote)}</span>`);
+          }
+
+          htmlParts.push(`
+            <tr class="${rowClasses}" data-open-id="${escapeHtml(item.id)}" tabindex="0" aria-label="${escapeHtml(item.citation)}: ${escapeHtml(item.summary)}">
+              <th scope="row">${highlightMatches(item.citation, tokens)}</th>
+              <td class="col-desc">
+                <div>${highlightMatches(item.summary, tokens)}</div>
+                ${subBadges.length ? `<div class="table-sub-badges">${subBadges.join('')}</div>` : ''}
+              </td>
+              <td class="col-fine">${fineHtml}</td>
+              <td class="col-star">
+                <button
+                  type="button"
+                  class="star-btn${isFav ? ' is-fav' : ''}"
+                  data-fav-id="${escapeHtml(item.id)}"
+                  aria-label="${isFav ? 'Отстрани од омилени' : 'Додај во омилени'}"
+                  aria-pressed="${isFav}"
+                >${isFav ? '★' : '☆'}</button>
+              </td>
+            </tr>
+          `);
+        }
+
+        htmlParts.push('</tbody></table></div>');
+      } else {
+        // Default: Cards view
+        htmlParts.push('<div class="category-cards">');
+
+        for (const item of g.items) {
+          const isFav = state.favorites.has(item.id);
+          const isDeferred = cardRenderIndex >= 12; // Never apply content-visibility:auto above the fold
+          cardRenderIndex++;
+
+          const cardClasses = [
+            'entry-card',
+            isDeferred ? 'is-deferred' : '',
+            item.banType === 'zabrana' ? 'has-ban' : '',
+            item.banType === 'odzemanje' ? 'has-seizure' : ''
+          ].filter(Boolean).join(' ');
+
+          const fineHigh = item.fineNum !== null && item.fineNum >= 250;
+          const fineHtml = item.fine
+            ? `<span class="fine-badge${fineHigh ? ' fine-high' : ''}">${escapeHtml(item.fine)}</span>`
+            : `<span class="fine-badge">Мерка</span>`;
+
+          let measureHtml = '';
+          if (item.banType === 'zabrana') {
+            measureHtml = `<span class="measure-pill is-ban">🚫 ${escapeHtml(item.ban)}</span>`;
+          } else if (item.banType === 'odzemanje') {
+            measureHtml = `<span class="measure-pill is-seizure">⛔ ${escapeHtml(item.ban)}</span>`;
+          } else if (item.opNote) {
+            measureHtml = `<span class="measure-pill is-note">📝 ${escapeHtml(item.opNote)}</span>`;
+          }
+
+          const hintLabel = item._hasOfficialText ? 'Оригинален закон →' : 'Шаблон и детали →';
+
+          htmlParts.push(`
+            <article class="${cardClasses}" data-open-id="${escapeHtml(item.id)}" tabindex="0" role="button" aria-label="${escapeHtml(item.citation)}: ${escapeHtml(item.summary)}">
+              <div class="card-top">
+                <div class="card-badges-left">
+                  <span class="citation-badge">${highlightMatches(item.citation, tokens)}</span>
+                </div>
+                <div class="card-badges-right">
+                  ${fineHtml}
+                  <button
+                    type="button"
+                    class="star-btn${isFav ? ' is-fav' : ''}"
+                    data-fav-id="${escapeHtml(item.id)}"
+                    aria-label="${isFav ? 'Отстрани од омилени' : 'Додај во омилени'}"
+                    aria-pressed="${isFav}"
+                  >${isFav ? '★' : '☆'}</button>
+                </div>
+              </div>
+              <p class="card-summary">${highlightMatches(item.summary, tokens)}</p>
+              <div class="card-footer">
+                ${measureHtml}
+                <span class="open-hint">${hintLabel}</span>
+              </div>
+            </article>
+          `);
+        }
+
+        htmlParts.push('</div>');
+      }
+
+      htmlParts.push('</section>');
+    }
+
+    dom.entriesContainer.innerHTML = htmlParts.join('');
+  }
+
+  // ------------------------------------------------------------------------
+  // 8b. Напреден потсетник — Independent Filtering & Rendering (658 CSV articles)
+  // ------------------------------------------------------------------------
+  function scoreAdvItem(item, tokens, rawCanonQuery) {
+    if (tokens.length === 0) return 1;
+
+    let allInMeta = true;
+    for (const tok of tokens) {
+      const inMeta = item._metaBlob.includes(tok);
+      if (!inMeta) {
+        allInMeta = false;
+        if (!item._fullTextCanon || !item._fullTextCanon.includes(tok)) {
+          return 0;
+        }
+      }
+    }
+
+    let score = allInMeta ? 20 : 6;
+    const qArt = rawCanonQuery.replace(/^чл(?:ен)?\.?\s*/i, '').trim();
+    const qArtNoHyphen = qArt.replace(/-/g, '');
+    if (item._artCanon === qArt || item._artNoHyphen === qArtNoHyphen) {
+      score += 120;
+    } else if (item._artNoHyphen.startsWith(qArtNoHyphen) && /^\d/.test(qArtNoHyphen)) {
+      score += 50;
+    }
+
+    if (item._titleCanon.includes(rawCanonQuery)) score += 40;
+    if (item._catCanon.includes(rawCanonQuery)) score += 25;
+    return score;
+  }
+
+  function getFilteredAdvItems() {
+    const rawCanon = toCanonicalCyrillic(advState.query);
+    const cleanedQuery = rawCanon.replace(/[^a-zа-шѓѕјљњќџ0-9\-\/.,\s]/gi, ' ').trim();
+    const tokens = cleanedQuery
+      ? cleanedQuery.split(/\s+/).filter(t => t && t !== 'чл' && t !== 'член' && t !== 'ст' && t !== 'став')
+      : [];
+
+    if (tokens.length > 0) {
+      ensureAdvFullTextIndexed();
+    }
+
+    let pickedLaw = '';
+    let pickedCatName = '';
+    if (advState.categoryKey) {
+      const splitIdx = advState.categoryKey.indexOf('::');
+      pickedLaw = advState.categoryKey.slice(0, splitIdx);
+      pickedCatName = advState.categoryKey.slice(splitIdx + 2);
+    }
+
+    const matched = [];
+    for (const item of indexedAdvItems) {
+      if (!matchesLaw(item, advState.lawFilter)) continue;
+      if (pickedCatName) {
+        const matchesCat =
+          item.law === pickedLaw &&
+          (item.category === pickedCatName || (item.tags && item.tags.includes(pickedCatName)));
+        if (!matchesCat) continue;
+      }
+      if (advState.onlyFines && !item.hasFine) continue;
+      if (advState.onlyBan && !item.hasBan) continue;
+      if (advState.onlyFavs && !advState.favorites.has(item.id)) continue;
+
+      const score = scoreAdvItem(item, tokens, cleanedQuery);
+      if (score > 0) {
+        matched.push({ item, score });
+      }
+    }
+
+    if (tokens.length > 0) {
+      matched.sort((a, b) => b.score - a.score || a.item._idx - b.item._idx);
+    }
+    return { results: matched.map(m => m.item), tokens, pickedCatName };
+  }
+
+  function hasActiveAdvFilters() {
+    return Boolean(
+      advState.query.trim() ||
+      advState.lawFilter !== 'all' ||
+      advState.categoryKey ||
+      advState.onlyFines ||
+      advState.onlyBan ||
+      advState.onlyFavs
+    );
+  }
+
+  function renderAdvList() {
+    if (!dom.advEntriesContainer || !ADV) return;
+    advState.hasRendered = true;
+    const { results, tokens, pickedCatName } = getFilteredAdvItems();
+
+    // Update filter chrome states
+    dom.advBtnClearSearch.hidden = !advState.query;
+    dom.advChipFines.classList.toggle('is-active', advState.onlyFines);
+    dom.advChipFines.setAttribute('aria-pressed', String(advState.onlyFines));
+    dom.advChipBan.classList.toggle('is-active', advState.onlyBan);
+    dom.advChipBan.setAttribute('aria-pressed', String(advState.onlyBan));
+    dom.advChipFav.classList.toggle('is-active', advState.onlyFavs);
+    dom.advChipFav.setAttribute('aria-pressed', String(advState.onlyFavs));
+    dom.advFavCountBadge.textContent = advState.favorites.size > 0 ? `(${advState.favorites.size})` : '';
+    dom.advChipReset.hidden = !hasActiveAdvFilters();
+
+    if (advState.categoryKey) {
+      const shortName = pickedCatName.length > 22 ? pickedCatName.slice(0, 21) + '…' : pickedCatName;
+      dom.advChipCategoryLabel.textContent = shortName;
+      dom.advChipCategory.classList.add('is-active');
+    } else {
+      dom.advChipCategoryLabel.textContent = 'Категорија: Сите';
+      dom.advChipCategory.classList.remove('is-active');
+    }
+
+    // Results bar
+    const totalAll = indexedAdvItems.length;
+    const totalShown = results.length;
+    dom.advResultsCount.textContent =
+      totalShown === totalAll
+        ? `Прикажани сите ${totalShown} членови`
+        : `Пронајдени ${totalShown} од ${totalAll} членови`;
+
+    if (totalShown === 0) {
+      dom.advEntriesContainer.innerHTML = '';
+      dom.advEmptyState.hidden = false;
+      return;
+    }
+
+    dom.advEmptyState.hidden = true;
+
+    // Sync view switcher active state
+    if (dom.advViewSwitcher) {
+      for (const vb of dom.advViewSwitcher.querySelectorAll('.view-btn')) {
+        const active = vb.dataset.view === advState.viewMode;
+        vb.classList.toggle('is-active', active);
+        vb.setAttribute('aria-pressed', String(active));
+      }
+    }
+
+    // Compact List View (flat high-density list without collapsible category headers)
+    if (advState.viewMode === 'compact') {
+      const compactParts = ['<div class="compact-list">'];
+      results.forEach((item, idx) => {
+        const isFav = advState.favorites.has(item.id);
+        const isDeferred = idx >= 18;
+        const rowClasses = [
+          'compact-row',
+          isDeferred ? 'is-deferred' : '',
+          item.hasBan ? 'has-ban' : ''
+        ].filter(Boolean).join(' ');
+
+        const fineHigh = item.fineMax !== null && item.fineMax >= 250;
+        const fineHtml = item.fineShort
+          ? `<span class="table-fine-val${fineHigh ? ' fine-high' : ''}">${escapeHtml(item.fineShort)}</span>`
+          : `<span class="table-fine-val is-muted">Одредба</span>`;
+
+        const banInline = item.hasBan
+          ? `<span class="compact-ban-inline">🚫 Забрана</span>`
+          : '';
+
+        const catLabel = pickedCatName || item.category;
+        const descText = item.title || item.poglavje || item.glava;
+
+        compactParts.push(`
+          <div class="${rowClasses}" data-adv-open-id="${escapeHtml(item.id)}" data-law="${escapeHtml(item.law)}" tabindex="0" role="button" aria-label="${escapeHtml(item.citation)} (${escapeHtml(catLabel)}): ${escapeHtml(descText)}">
+            <div class="compact-main">
+              <div class="compact-meta">
+                <span class="compact-art">${highlightMatches(item.citation, tokens)}</span>
+                <span class="compact-law-dot">${escapeHtml(item.lawLabel)}</span>
+                <span class="compact-cat">${highlightMatches(catLabel, tokens)}</span>
+              </div>
+              <div class="compact-text">${highlightMatches(descText, tokens)}${banInline}</div>
+            </div>
+            <div class="compact-right">
+              ${fineHtml}
+              <button
+                type="button"
+                class="star-btn${isFav ? ' is-fav' : ''}"
+                data-adv-fav-id="${escapeHtml(item.id)}"
+                aria-label="${isFav ? 'Отстрани од омилени' : 'Додај во омилени'}"
+                aria-pressed="${isFav}"
+              >${isFav ? '★' : '☆'}</button>
+            </div>
+          </div>
+        `);
+      });
+      compactParts.push('</div>');
+      dom.advEntriesContainer.innerHTML = compactParts.join('');
+      return;
+    }
+
+    // Group results by CSV category while preserving order (for Cards and Table views)
+    const groups = [];
+    const groupMap = new Map();
+    for (const item of results) {
+      const displayCat = pickedCatName || item.category;
+      const key = `${item.law}::${displayCat}`;
+      let g = groupMap.get(key);
+      if (!g) {
+        g = { key, law: item.law, lawLabel: item.lawLabel, category: displayCat, items: [] };
+        groupMap.set(key, g);
+        groups.push(g);
+      }
+      g.items.push(item);
+    }
+
+    let cardRenderIndex = 0;
+    const htmlParts = [];
+
+    for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+      const g = groups[gIdx];
+      const isCollapsed = advState.collapsedCats.has(g.key);
+      const tagClass =
+        g.law === 'zbsp'
+          ? 'tag-zbsp'
+          : g.law === 'zv'
+            ? 'tag-zv'
+            : g.law === 'kz'
+              ? 'tag-kz'
+              : (g.law === 'zlk' || g.law === 'zppjrm')
+                ? 'tag-zlk'
+                : '';
+
+      htmlParts.push(`
+        <section class="category-group${isCollapsed ? ' is-collapsed' : ''}" data-cat-key="${escapeHtml(g.key)}" data-law="${escapeHtml(g.law)}">
+          <button type="button" class="category-header" data-adv-toggle-cat="${escapeHtml(g.key)}" aria-expanded="${!isCollapsed}">
+            <span class="category-header-left">
+              <span class="category-law-tag ${tagClass}">${escapeHtml(g.lawLabel)}</span>
+              <span class="category-name">${escapeHtml(g.category)}</span>
+            </span>
+            <span class="category-header-right">
+              <span>${g.items.length}</span>
+              <svg class="cat-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </span>
+          </button>
+      `);
+
+      if (advState.viewMode === 'table') {
+        const capId = `adv-tbl-cap-${gIdx}`;
+        htmlParts.push(`
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="${capId}">
+            <table class="law-table">
+              <caption id="${capId}" class="sr-only">${escapeHtml(g.lawLabel)} — ${escapeHtml(g.category)}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Член</th>
+                  <th scope="col">Наслов / Одредба</th>
+                  <th scope="col" class="col-fine">Глоба</th>
+                  <th scope="col" class="col-star" aria-label="Омилени">★</th>
+                </tr>
+              </thead>
+              <tbody>
+        `);
+
+        for (const item of g.items) {
+          const isFav = advState.favorites.has(item.id);
+          const isDeferred = cardRenderIndex >= 14;
+          cardRenderIndex++;
+
+          const rowClasses = [
+            isDeferred ? 'is-deferred' : '',
+            item.hasBan ? 'has-ban' : ''
+          ].filter(Boolean).join(' ');
+
+          const fineHigh = item.fineMax !== null && item.fineMax >= 250;
+          const fineHtml = item.fineShort
+            ? `<span class="table-fine-val${fineHigh ? ' fine-high' : ''}">${escapeHtml(item.fineShort)}</span>`
+            : `<span class="table-fine-val is-muted">Одредба</span>`;
+
+          const descText = item.title || item.poglavje || item.glava;
+          const subBadges = [];
+          if (item.hasBan) {
+            subBadges.push(`<span class="measure-pill is-ban">🚫 Забрана</span>`);
+          }
+
+          htmlParts.push(`
+            <tr class="${rowClasses}" data-adv-open-id="${escapeHtml(item.id)}" tabindex="0" aria-label="${escapeHtml(item.citation)}: ${escapeHtml(descText)}">
+              <th scope="row">${highlightMatches(item.citation, tokens)}</th>
+              <td class="col-desc">
+                <div>${highlightMatches(descText, tokens)}</div>
+                ${subBadges.length ? `<div class="table-sub-badges">${subBadges.join('')}</div>` : ''}
+              </td>
+              <td class="col-fine">${fineHtml}</td>
+              <td class="col-star">
+                <button
+                  type="button"
+                  class="star-btn${isFav ? ' is-fav' : ''}"
+                  data-adv-fav-id="${escapeHtml(item.id)}"
+                  aria-label="${isFav ? 'Отстрани од омилени' : 'Додај во омилени'}"
+                  aria-pressed="${isFav}"
+                >${isFav ? '★' : '☆'}</button>
+              </td>
+            </tr>
+          `);
+        }
+
+        htmlParts.push('</tbody></table></div>');
+      } else {
+        // Default: Cards view
+        htmlParts.push('<div class="category-cards">');
+
+        for (const item of g.items) {
+          const isFav = advState.favorites.has(item.id);
+          const isDeferred = cardRenderIndex >= 12;
+          cardRenderIndex++;
+
+          const cardClasses = [
+            'entry-card',
+            isDeferred ? 'is-deferred' : '',
+            item.hasBan ? 'has-ban' : ''
+          ].filter(Boolean).join(' ');
+
+          const fineHigh = item.fineMax !== null && item.fineMax >= 250;
+          const fineHtml = item.fineShort
+            ? `<span class="fine-badge${fineHigh ? ' fine-high' : ''}">${escapeHtml(item.fineShort)}</span>`
+            : `<span class="fine-badge is-muted">Одредба</span>`;
+
+          const measureHtml = item.hasBan
+            ? `<span class="measure-pill is-ban">🚫 Забрана за управување</span>`
+            : '';
+
+          const descText = item.title || item.poglavje || item.glava;
+          const subMeta =
+            item.law === 'kz' && (!item.poglavje || /^(ПОСЕБЕН|ОПШТ)\s+ДЕЛ$/i.test(item.poglavje))
+              ? item.glava
+              : (item.poglavje || item.glava);
+
+          htmlParts.push(`
+            <article class="${cardClasses}" data-adv-open-id="${escapeHtml(item.id)}" tabindex="0" role="button" aria-label="${escapeHtml(item.citation)}: ${escapeHtml(descText)}">
+              <div class="card-top">
+                <div class="card-badges-left">
+                  <span class="citation-badge">${highlightMatches(item.citation, tokens)}</span>
+                </div>
+                <div class="card-badges-right">
+                  ${fineHtml}
+                  <button
+                    type="button"
+                    class="star-btn${isFav ? ' is-fav' : ''}"
+                    data-adv-fav-id="${escapeHtml(item.id)}"
+                    aria-label="${isFav ? 'Отстрани од омилени' : 'Додај во омилени'}"
+                    aria-pressed="${isFav}"
+                  >${isFav ? '★' : '☆'}</button>
+                </div>
+              </div>
+              <p class="card-summary">${highlightMatches(descText, tokens)}</p>
+              ${subMeta && subMeta !== descText ? `<div class="adv-submeta">${highlightMatches(subMeta, tokens)}</div>` : ''}
+              <div class="card-footer">
+                ${measureHtml}
+                <span class="open-hint">Целосен закон →</span>
+              </div>
+            </article>
+          `);
+        }
+
+        htmlParts.push('</div>');
+      }
+
+      htmlParts.push('</section>');
+    }
+
+    dom.advEntriesContainer.innerHTML = htmlParts.join('');
+  }
+
+  // ------------------------------------------------------------------------
+  // 8c. Combined Mobile Document Reader (Постапка на УПС + Поважни изрази)
+  // ------------------------------------------------------------------------
+  function tokenizeGuideQuery(raw) {
+    const canon = toCanonicalCyrillic(raw).replace(/[^a-zа-шѓѕјљњќџ0-9\-\/.,\s]/gi, ' ').trim();
+    return canon ? canon.split(/\s+/).filter(Boolean) : [];
+  }
+
+  const POSTAPKA_COMPACT_LABELS = {
+    'postapka-1': 'Безобѕирно',
+    'postapka-2': 'Возило (344)',
+    'postapka-3': 'Возач (341–344)',
+    'postapka-4': 'Опрема (12)',
+    'postapka-5': 'Дозволи',
+    'postapka-6': 'Брзини (38)'
+  };
+
+  function renderPostapkaChips() {
+    if (!dom.postapkaChips || !GUIDES || !GUIDES.postapka) return;
+    const sections = GUIDES.postapka.sections || [];
+    const izraziCount = GUIDES.izrazi?.items?.length || 0;
+    const totalSections = sections.length + (izraziCount > 0 ? 1 : 0);
+
+    const chips = [
+      `<button type="button" class="chip${!guideState.postapkaSectionId ? ' is-active' : ''}" data-postapka-sec="" aria-pressed="${!guideState.postapkaSectionId}">Сите (${totalSections})</button>`
+    ];
+    for (const sec of sections) {
+      const active = guideState.postapkaSectionId === sec.id;
+      const label = POSTAPKA_COMPACT_LABELS[sec.id] || sec.shortLabel;
+      chips.push(
+        `<button type="button" class="chip${active ? ' is-active' : ''}" data-postapka-sec="${escapeHtml(sec.id)}" aria-pressed="${active}">${escapeHtml(label)}</button>`
+      );
+    }
+    if (izraziCount > 0) {
+      const active = guideState.postapkaSectionId === 'izrazi-section';
+      chips.push(
+        `<button type="button" class="chip${active ? ' is-active' : ''}" data-postapka-sec="izrazi-section" aria-pressed="${active}">Изрази (${izraziCount})</button>`
+      );
+    }
+    dom.postapkaChips.innerHTML = chips.join('');
+  }
+
+  function sectionSearchBlob(sec) {
+    const parts = [sec.title, sec.badge || ''];
+    for (const b of sec.blocks) {
+      if (b.text) parts.push(b.text);
+      if (b.items) {
+        for (const it of b.items) {
+          parts.push(typeof it === 'string' ? it : `${it.num} ${it.text}`);
+        }
+      }
+    }
+    return expandSynonyms(toCanonicalCyrillic(parts.join(' ')));
+  }
+
+  function renderPostapkaBlock(block, tokens) {
+    if (block.type === 'lead') {
+      return `<div class="guide-lead">${highlightMatches(block.text, tokens)}</div>`;
+    }
+    if (block.type === 'subheading') {
+      return `<h3 class="guide-subheading">${highlightMatches(block.text, tokens)}</h3>`;
+    }
+    if (block.type === 'paragraph') {
+      return `<p class="guide-para">${highlightMatches(block.text, tokens)}</p>`;
+    }
+    if (block.type === 'numbered') {
+      const itemsHtml = block.items.map(it => `
+        <li class="guide-num-item">
+          <span class="guide-num-pill">${escapeHtml(it.num)}</span>
+          <span>${highlightMatches(it.text, tokens)}</span>
+        </li>
+      `).join('');
+      return `<ol class="guide-num-list">${itemsHtml}</ol>`;
+    }
+    if (block.type === 'bullets') {
+      const itemsHtml = block.items.map(it => `<li>${highlightMatches(it, tokens)}</li>`).join('');
+      return `<ul class="guide-bullets">${itemsHtml}</ul>`;
+    }
+    if (block.type === 'note') {
+      return `<div class="guide-note">${highlightMatches(block.text, tokens)}</div>`;
+    }
+    if (block.type === 'warning') {
+      return `<div class="guide-warning">${highlightMatches(block.text, tokens)}</div>`;
+    }
+    return '';
+  }
+
+  function renderPostapka() {
+    if (!dom.postapkaContainer || !GUIDES || !GUIDES.postapka) return;
+    guideState.postapkaRendered = true;
+    const sections = GUIDES.postapka.sections || [];
+    const allTerms = GUIDES.izrazi?.items || [];
+    const tokens = tokenizeGuideQuery(guideState.postapkaQuery);
+
+    dom.postapkaBtnClear.hidden = !guideState.postapkaQuery;
+    renderPostapkaChips();
+
+    const htmlParts = [];
+
+    // 1. Operational procedures sections (from Постапка.docx)
+    if (guideState.postapkaSectionId !== 'izrazi-section') {
+      const filteredSections = sections.filter(sec => {
+        if (guideState.postapkaSectionId && sec.id !== guideState.postapkaSectionId) return false;
+        if (tokens.length === 0) return true;
+        return tokens.every(t => sectionSearchBlob(sec).includes(t));
+      });
+
+      for (const sec of filteredSections) {
+        htmlParts.push(`
+          <section class="guide-section-card" id="${escapeHtml(sec.id)}">
+            <div class="guide-sec-header">
+              <h2 class="guide-sec-title">${highlightMatches(sec.title, tokens)}</h2>
+              ${sec.badge ? `<span class="guide-sec-badge">${highlightMatches(sec.badge, tokens)}</span>` : ''}
+            </div>
+            ${sec.blocks.map(b => renderPostapkaBlock(b, tokens)).join('')}
+          </section>
+        `);
+      }
+    }
+
+    // 2. Key legal definitions section (from PovazniIzrazi.docx) inside the same page
+    if (allTerms.length > 0 && (!guideState.postapkaSectionId || guideState.postapkaSectionId === 'izrazi-section')) {
+      const izraziTitle = GUIDES.izrazi.title || 'Значење на поважните изрази опфатени во ЗБСП и ЗВ';
+      const titleBlob = expandSynonyms(toCanonicalCyrillic(izraziTitle));
+      const titleMatches = tokens.length > 0 && tokens.every(t => titleBlob.includes(t));
+      const matchedTerms = tokens.length === 0 || titleMatches
+        ? allTerms
+        : allTerms.filter(item => {
+            const blob = expandSynonyms(toCanonicalCyrillic(`${item.term} ${item.definition}`));
+            return tokens.every(t => blob.includes(t));
+          });
+
+      if (matchedTerms.length > 0) {
+        const termsHtml = matchedTerms.map(item => `
+          <article class="term-card">
+            <div class="term-card-head">
+              <span class="term-num">${String(item.num).padStart(2, '0')}</span>
+              <h3 class="term-title">„${highlightMatches(item.term, tokens)}“</h3>
+            </div>
+            <p class="term-body">${highlightMatches(item.definition, tokens)}</p>
+          </article>
+        `).join('');
+
+        htmlParts.push(`
+          <section class="guide-section-card is-izrazi-section" id="izrazi-section">
+            <div class="guide-sec-header">
+              <h2 class="guide-sec-title">${highlightMatches(izraziTitle, tokens)}</h2>
+              <span class="guide-sec-badge is-izrazi">${matchedTerms.length} изрази</span>
+            </div>
+            <div class="guide-terms-list">${termsHtml}</div>
+          </section>
+        `);
+      }
+    }
+
+    if (htmlParts.length === 0) {
+      dom.postapkaContainer.innerHTML = '';
+      dom.postapkaEmptyState.hidden = false;
+      return;
+    }
+
+    dom.postapkaEmptyState.hidden = true;
+    dom.postapkaContainer.innerHTML = htmlParts.join('');
+  }
+
+  // ------------------------------------------------------------------------
+  // 9. Format Original CSV Legal Text with Stav Highlight & Cross-References
+  // ------------------------------------------------------------------------
+  function linkifyCrossRefs(safeText, lawCode) {
+    if (!LAWS[lawCode]) return safeText;
+    // Matches e.g. "членот 340", "член 103-а", "чл. 341", "членот 96-ј"
+    return safeText.replace(
+      /\b(член(?:от|овите)?|чл\.)\s+(\d+(?:-[а-шѓѕјљњќџ])?)\b/gi,
+      (match, prefix, num) => {
+        const key = num.toLowerCase();
+        if (LAWS[lawCode][key]) {
+          return `<button type="button" class="cross-ref-link" data-ref-law="${lawCode}" data-ref-key="${key}">${match}</button>`;
+        }
+        return match;
+      }
+    );
+  }
+
+  function splitIntoParagraphBlocks(rawText, lawCode) {
+    if (!rawText) return [];
+    // Fix stray CSV line-break pipe inside phrases like "ставот | (5)" or "ставовите (4) и | (5)"
+    const cleaned = rawText
+      .replace(/(ставот|ставовите|од|и|до|во|,)\s*\|\s*(\(\d+\))/gi, '$1 $2')
+      .replace(/\|\s*([а-шѓѕљњќџ])/g, ' $1');
+
+    // Special clean split for ZLK (which has unnumbered paragraphs starting with "Глоба во...")
+    if (lawCode === 'zlk' && !/^\s*\(1\)/.test(cleaned)) {
+      const blocks = [];
+      const segments = cleaned
+        .split(/\s*\|\s*|\s+(?=Глоба во (?:износ|висина)|Забелешка:)/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      segments.forEach((seg, idx) => {
+        blocks.push({ stavNum: idx + 1, text: seg, bullets: [] });
+      });
+      return blocks;
+    }
+
+    const rawChunks = cleaned.split(/\s*\|\s*/).map(s => s.trim()).filter(Boolean);
+    const blocks = [];
+
+    for (const chunk of rawChunks) {
+      const stavMatch = chunk.match(/^\((\d+)\)\s*([\s\S]*)$/);
+      if (stavMatch) {
+        blocks.push({
+          stavNum: parseInt(stavMatch[1], 10),
+          text: stavMatch[2].trim(),
+          bullets: []
+        });
+      } else if (blocks.length > 0 && (/^[-–—•]/.test(chunk) || /^\d+[.)]\s/.test(chunk))) {
+        blocks[blocks.length - 1].bullets.push(chunk.replace(/^[-–—•]\s*/, ''));
+      } else {
+        blocks.push({
+          stavNum: null,
+          text: chunk,
+          bullets: []
+        });
+      }
+    }
+    return blocks;
+  }
+
+  function renderOfficialArticleBlock(lawCode, artKey, highlightStavs = [], secondaryStavs = []) {
+    const art = LAWS[lawCode]?.[artKey];
+    if (!art) return '';
+
+    const blocks = splitIntoParagraphBlocks(art.text, lawCode);
+    let hasHighlight = false;
+    let firstHighlightId = '';
+
+    const paraHtml = blocks.map((b, idx) => {
+      let isPrimary = false;
+      let isSecondary = false;
+
+      if (lawCode === 'zlk' && artKey === '15' && highlightStavs.includes(2)) {
+        // Match the specific "15 до 30 евра ... член 9 став 1" paragraph in ZLK Clen 15
+        isPrimary = /член 9 став 1/i.test(b.text);
+      } else if (b.stavNum !== null) {
+        isPrimary = highlightStavs.includes(b.stavNum);
+        isSecondary = !isPrimary && secondaryStavs.includes(b.stavNum);
+      }
+
+      const paraId = `stav-${lawCode}-${artKey}-${idx}`;
+      if (isPrimary && !firstHighlightId) {
+        hasHighlight = true;
+        firstHighlightId = paraId;
+      }
+
+      const prefix = b.stavNum !== null && lawCode !== 'zlk'
+        ? `<span class="stav-num">(${b.stavNum})</span> `
+        : '';
+
+      const labelHtml = isPrimary
+        ? `<div class="stav-highlight-label">★ Избран став${b.stavNum ? ` (${b.stavNum})` : ''}</div>`
+        : isSecondary
+          ? `<div class="stav-highlight-label">↳ Во врска со став (${b.stavNum})</div>`
+          : '';
+
+      const bodyText = linkifyCrossRefs(escapeHtml(b.text), lawCode);
+      const bulletsHtml = b.bullets.length > 0
+        ? `<ul class="law-bullets">${b.bullets.map(bl => `<li>${linkifyCrossRefs(escapeHtml(bl), lawCode)}</li>`).join('')}</ul>`
+        : '';
+
+      return `
+        <div id="${paraId}" class="law-para${(isPrimary || isSecondary) ? ' is-highlighted' : ''}">
+          ${labelHtml}
+          <div>${prefix}${bodyText}</div>
+          ${bulletsHtml}
+        </div>
+      `;
+    }).join('');
+
+    const breadcrumb = [art.glava, art.poglavje].filter(Boolean).join(' › ');
+    const metaPills = [];
+    if (art.fines) metaPills.push(`<span class="meta-pill">Глоби во член: ${escapeHtml(art.fines)}</span>`);
+    if (art.ban && art.ban !== 'Не') metaPills.push(`<span class="meta-pill">Забрана: ${escapeHtml(art.ban)}</span>`);
+    if (art.page) metaPills.push(`<span class="meta-pill">Стр. ${escapeHtml(art.page)}</span>`);
+
+    const jumpBtn = hasHighlight && blocks.length > 3
+      ? `<button type="button" class="jump-stav-btn" data-jump-target="${firstHighlightId}">↓ Скокни директно на избран став</button>`
+      : '';
+
+    return `
+      <section class="law-section">
+        <div class="law-section-header">
+          <span class="law-origin-tag">Оригинален текст од ${escapeHtml(art.lawName)}</span>
+          <h2 class="law-official-title">${escapeHtml(art.clen)}${art.title ? ` — ${escapeHtml(art.title)}` : ''}</h2>
+          ${breadcrumb ? `<p class="law-breadcrumb">${escapeHtml(breadcrumb)}</p>` : ''}
+          ${metaPills.length ? `<div class="law-meta-pills">${metaPills.join('')}</div>` : ''}
+          ${jumpBtn}
+        </div>
+        <div class="law-paragraphs">${paraHtml}</div>
+      </section>
+    `;
+  }
+
+  // ------------------------------------------------------------------------
+  // 10. Open Law Reader Modal (Item View & Cross-Reference View)
+  // ------------------------------------------------------------------------
+  function updateDialogFavButton() {
+    const id = state.currentDialogItemId;
+    if (!id || !state.currentDialogSource) {
+      dom.btnDialogFav.hidden = true;
+      return;
+    }
+    dom.btnDialogFav.hidden = false;
+    const favSet = state.currentDialogSource === 'napreden' ? advState.favorites : state.favorites;
+    const isFav = favSet.has(id);
+    dom.btnDialogFav.classList.toggle('is-fav', isFav);
+    dom.btnDialogFav.setAttribute('aria-pressed', String(isFav));
+    dom.btnDialogFav.querySelector('.star-glyph').textContent = isFav ? '★' : '☆';
+  }
+
+  function renderReminderInModal(item, pushHistory = false) {
+    if (!pushHistory) state.dialogHistory = [];
+    state.currentDialogItemId = item.id;
+    state.currentDialogSource = 'potsetnik';
+    dom.btnLawBack.hidden = state.dialogHistory.length === 0;
+
+    const officialArt = LAWS[item.law]?.[item.articleKey] || null;
+    dom.lawDialogLawPill.dataset.law = item.law;
+    dom.lawDialogLawPill.textContent = officialArt
+      ? officialArt.lawName
+      : item.lawLabel;
+    dom.lawDialogTitle.textContent = item.citation;
+    updateDialogFavButton();
+
+    const metaBadges = [];
+    const mkdText = item.fine ? convertEurFineToMkd(item.fine) : '';
+    if (item.fine) {
+      const fineHigh = item.fineNum !== null && item.fineNum >= 250;
+      const fineLabel = /^(Затвор|Парична|Одземање)/i.test(item.fine) ? item.fine : `Глоба: ${item.fine}`;
+      metaBadges.push(`<span class="fine-badge${fineHigh ? ' fine-high' : ''}">${escapeHtml(fineLabel)}</span>`);
+      if (mkdText) {
+        metaBadges.push(
+          `<span class="mkd-badge" title="Пресметано по курс 1 € = 61,6 ден.">${escapeHtml(mkdText)} <span class="mkd-rate-note">(1 € = 61,6)</span></span>`
+        );
+      }
+    }
+    if (item.banType === 'zabrana') {
+      metaBadges.push(`<span class="measure-pill is-ban">🚫 ${escapeHtml(item.ban)}</span>`);
+    } else if (item.banType === 'odzemanje') {
+      metaBadges.push(`<span class="measure-pill is-seizure">⛔ ${escapeHtml(item.ban)}</span>`);
+    }
+    if (item.opNote) {
+      metaBadges.push(`<span class="measure-pill is-note">📝 ${escapeHtml(item.opNote)}</span>`);
+    }
+
+    let html = `
+      <div class="reminder-callout">
+        <div class="reminder-callout-label">
+          <span>Кратко потсетување (Word)</span>
+          <span>${escapeHtml(item.category)}</span>
+        </div>
+        <p class="reminder-callout-text">${escapeHtml(item.summary)}</p>
+        ${metaBadges.length ? `<div class="reminder-meta-row">${metaBadges.join('')}</div>` : ''}
+        ${item.note ? `<div class="note-box">ℹ ${escapeHtml(item.note)}</div>` : ''}
+      </div>
+    `;
+
+    // Template box (ZLK and ZPPJRM entries have ready-to-use police report wording)
+    if (item.template) {
+      html += `
+        <div class="template-box">
+          <div class="template-head">
+            <span class="template-title">Шаблон за записник</span>
+            <button type="button" class="btn-mini" id="btnCopyTemplate">Копирај шаблон</button>
+          </div>
+          <p class="template-text">${escapeHtml(item.template)}</p>
+          ${item.legalRef ? `<p class="template-ref">${escapeHtml(item.legalRef)}</p>` : ''}
+        </div>
+      `;
+    }
+
+    // Official CSV Law Text
+    const copySegments = [`${item.citation} (${item.lawLabel})`, item.summary];
+    if (item.fine) {
+      copySegments.push(`Глоба: ${item.fine}${mkdText ? ` (${mkdText}, 1 € = 61,6 ден.)` : ''}`);
+    }
+    if (item.ban) copySegments.push(item.ban);
+    if (item.template) copySegments.push(`\nШаблон:\n${item.template}\n${item.legalRef || ''}`);
+
+    if (officialArt) {
+      const primaryStavs = item.stav ? [item.stav] : [];
+      const secondaryStavs = item.vvStav ? [item.vvStav] : [];
+      html += renderOfficialArticleBlock(item.law, item.articleKey, primaryStavs, secondaryStavs);
+      copySegments.push(`\n--- ${officialArt.lawName} | ${officialArt.clen} ---\n${officialArt.text.replace(/\s*\|\s*/g, '\n')}`);
+
+      // Extra linked articles (e.g. ZLK Член 9 alongside Член 15)
+      if (item.extraArticleKeys && item.extraArticleKeys.length) {
+        for (const extraKey of item.extraArticleKeys) {
+          const extraArt = LAWS[item.law]?.[extraKey];
+          if (extraArt) {
+            html += renderOfficialArticleBlock(item.law, extraKey, [1], []);
+            copySegments.push(`\n--- ${extraArt.lawName} | ${extraArt.clen} ---\n${extraArt.text.replace(/\s*\|\s*/g, '\n')}`);
+          }
+        }
+      }
+    }
+
+    state.currentDialogCopyText = copySegments.join('\n');
+    dom.lawDialogBody.innerHTML = html;
+    dom.lawDialogBody.scrollTop = 0;
+
+    // Bind copy template button if present
+    const btnCopyTpl = document.getElementById('btnCopyTemplate');
+    if (btnCopyTpl) {
+      btnCopyTpl.addEventListener('click', () => {
+        copyText(`${item.template}\n${item.legalRef || ''}`.trim(), 'Шаблонот е копиран!');
+      });
+    }
+
+    if (!dom.lawDialog.open) {
+      dom.lawDialog.showModal();
+    }
+  }
+
+  function renderAdvancedInModal(item, pushHistory = false) {
+    if (!pushHistory) state.dialogHistory = [];
+    state.currentDialogItemId = item.id;
+    state.currentDialogSource = 'napreden';
+    dom.btnLawBack.hidden = state.dialogHistory.length === 0;
+
+    const officialArt = LAWS[item.law]?.[item.articleKey] || null;
+    dom.lawDialogLawPill.dataset.law = item.law;
+    dom.lawDialogLawPill.textContent = officialArt
+      ? officialArt.lawName
+      : item.lawLabel;
+    dom.lawDialogTitle.textContent = item.citation;
+    updateDialogFavButton();
+
+    const metaBadges = [];
+    const mkdText = item.fine ? convertEurFineToMkd(item.fine) : '';
+    if (item.fine) {
+      const fineHigh = item.fineMax !== null && item.fineMax >= 250;
+      const fineLabel = item.fine === 'Парична казна' ? item.fine : `Глоби: ${item.fine}`;
+      metaBadges.push(`<span class="fine-badge${fineHigh ? ' fine-high' : ''}">${escapeHtml(fineLabel)}</span>`);
+      if (mkdText) {
+        metaBadges.push(
+          `<span class="mkd-badge" title="Пресметано по курс 1 € = 61,6 ден.">${escapeHtml(mkdText)} <span class="mkd-rate-note">(1 € = 61,6)</span></span>`
+        );
+      }
+    }
+    if (item.hasBan) {
+      metaBadges.push(`<span class="measure-pill is-ban">🚫 Забрана за управување</span>`);
+    }
+
+    const summaryText = item.title || item.poglavje || item.glava;
+    let html = `
+      <div class="reminder-callout">
+        <div class="reminder-callout-label">
+          <span>Напреден потсетник (${escapeHtml(item.lawLabel)})</span>
+          <span>${escapeHtml(item.category)}</span>
+        </div>
+        <p class="reminder-callout-text">${escapeHtml(summaryText)}</p>
+        ${metaBadges.length ? `<div class="reminder-meta-row">${metaBadges.join('')}</div>` : ''}
+      </div>
+    `;
+
+    const copySegments = [`${item.citation} (${item.lawLabel})`, summaryText];
+    if (item.fine) {
+      copySegments.push(`Глоби: ${item.fine}${mkdText ? ` (${mkdText}, 1 € = 61,6 ден.)` : ''}`);
+    }
+    if (item.hasBan) copySegments.push('Забрана за управување: Да');
+
+    if (officialArt) {
+      html += renderOfficialArticleBlock(item.law, item.articleKey, [], []);
+      copySegments.push(`\n--- ${officialArt.lawName} | ${officialArt.clen} ---\n${officialArt.text.replace(/\s*\|\s*/g, '\n')}`);
+    }
+
+    state.currentDialogCopyText = copySegments.join('\n');
+    dom.lawDialogBody.innerHTML = html;
+    dom.lawDialogBody.scrollTop = 0;
+
+    if (!dom.lawDialog.open) {
+      dom.lawDialog.showModal();
+    }
+  }
+
+  function renderCrossRefArticle(lawCode, artKey) {
+    const art = LAWS[lawCode]?.[artKey];
+    if (!art) return;
+
+    state.currentDialogItemId = null;
+    state.currentDialogSource = null;
+    dom.btnLawBack.hidden = false;
+    dom.lawDialogLawPill.dataset.law = lawCode;
+    dom.lawDialogLawPill.textContent = `${art.lawName} • Поврзан член`;
+    dom.lawDialogTitle.textContent = art.clen;
+    updateDialogFavButton();
+
+    const mkdText = art.fines ? convertEurFineToMkd(art.fines) : '';
+    const fineBox = art.fines
+      ? `<div class="reminder-callout"><div class="reminder-meta-row" style="margin-top:0"><span class="fine-badge">Глоби: ${escapeHtml(art.fines)}</span>${mkdText ? `<span class="mkd-badge">${escapeHtml(mkdText)} <span class="mkd-rate-note">(1 € = 61,6)</span></span>` : ''}</div></div>`
+      : '';
+
+    dom.lawDialogBody.innerHTML = fineBox + renderOfficialArticleBlock(lawCode, artKey, [], []);
+    dom.lawDialogBody.scrollTop = 0;
+    state.currentDialogCopyText = `${art.lawName} | ${art.clen} — ${art.title}\n\n${art.text.replace(/\s*\|\s*/g, '\n')}`;
+  }
+
+  // ------------------------------------------------------------------------
+  // 11. Category Picker Sheet (shared cleanly between Потсетник and Напреден)
+  // ------------------------------------------------------------------------
+  function openCategoryDialog(mode = 'potsetnik') {
+    state.catDialogMode = mode;
+    const isAdv = mode === 'napreden';
+    const lawNames = {
+      zbsp: 'Закон за безбедност на сообраќајот (ЗБСП)',
+      zv: 'Закон за возила (ЗВ)',
+      zlk: 'Закон за лична карта (ЗЛК)',
+      zppjrm: 'Закон за прекршоци против ЈРМ (ЗППЈРМ)',
+      kz: 'Кривичен законик (КЗ)'
+    };
+
+    const sourceCats = isAdv ? (ADV?.categories || []) : DB.categories;
+    const sourceItems = isAdv ? indexedAdvItems : DB.items;
+    const activeLawFilter = isAdv ? advState.lawFilter : state.lawFilter;
+    const activeCategoryKey = isAdv ? advState.categoryKey : state.categoryKey;
+
+    const grouped = new Map();
+    for (const c of sourceCats) {
+      if (!matchesLaw({ law: c.law }, activeLawFilter)) continue;
+      const count = isAdv
+        ? c.tagCount
+        : sourceItems.filter(i => i.law === c.law && i.category === c.name).length;
+      if (!grouped.has(c.law)) grouped.set(c.law, []);
+      grouped.get(c.law).push({ ...c, count });
+    }
+
+    const parts = [
+      `<div class="cat-pick-list">
+        <button type="button" class="cat-pick-btn${!activeCategoryKey ? ' is-selected' : ''}" data-pick-cat="">
+          <span>Сите категории</span>
+          <span class="cat-pick-count">${sourceItems.filter(i => matchesLaw(i, activeLawFilter)).length}</span>
+        </button>
+      </div>`
+    ];
+
+    for (const [law, cats] of grouped.entries()) {
+      parts.push(`<div class="cat-group-heading" data-law="${escapeHtml(law)}">${escapeHtml(lawNames[law] || law)}</div>`);
+      parts.push('<div class="cat-pick-list">');
+      for (const c of cats) {
+        const selected = activeCategoryKey === c.key;
+        parts.push(`
+          <button type="button" class="cat-pick-btn${selected ? ' is-selected' : ''}" data-pick-cat="${escapeHtml(c.key)}">
+            <span>${escapeHtml(c.name)}</span>
+            <span class="cat-pick-count">${c.count}</span>
+          </button>
+        `);
+      }
+      parts.push('</div>');
+    }
+
+    dom.catDialogBody.innerHTML = parts.join('');
+    dom.catDialog.showModal();
+  }
+
+  // ------------------------------------------------------------------------
+  // 12. Page Navigation (Почетна / Потсетник / Напреден / За нас) & Hash Routing
+  // ------------------------------------------------------------------------
+  const PAGES = {
+    home: dom.pageHome,
+    potsetnik: dom.pagePotsetnik,
+    napreden: dom.pageAdvanced,
+    postapka: dom.pagePostapka,
+    zanas: dom.pageAbout
+  };
+
+  function updateHomeFavLabel() {
+    if (!dom.homeFavLabel) return;
+    dom.homeFavLabel.textContent =
+      state.favorites.size > 0 ? `${state.favorites.size} зачувани членови` : 'Зачувани членови';
+  }
+
+  function syncLawTabsDom() {
+    for (const tab of dom.lawTabs.querySelectorAll('.law-tab')) {
+      const active = tab.dataset.law === state.lawFilter;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  function navigateToPage(pageName, updateHash = true) {
+    const target = PAGES[pageName] ? pageName : 'home';
+    state.activePage = target;
+
+    for (const [key, el] of Object.entries(PAGES)) {
+      if (!el) continue;
+      const active = key === target;
+      el.hidden = !active;
+      el.classList.toggle('is-active', active);
+    }
+
+    if (dom.bottomNav) {
+      for (const btn of dom.bottomNav.querySelectorAll('.bnav-btn')) {
+        const active = btn.dataset.goPage === target;
+        btn.classList.toggle('is-active', active);
+        if (active) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
+      }
+    }
+
+    if (updateHash) {
+      const desiredHash = `#${target}`;
+      if (location.hash !== desiredHash) {
+        try {
+          history.pushState(null, '', desiredHash);
+        } catch {
+          location.hash = desiredHash;
+        }
+      }
+    }
+
+    if (target === 'napreden' && !advState.hasRendered) {
+      renderAdvList();
+    }
+    if (target === 'postapka' && !guideState.postapkaRendered) {
+      renderPostapka();
+    }
+
+    updateHomeFavLabel();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    dom.btnScrollTop.hidden = true;
+  }
+
+  function resolveInitialPage() {
+    const h = (location.hash || '').replace(/^#/, '').toLowerCase();
+    if (h === 'izrazi') return 'postapka';
+    if (h === 'potsetnik' || h === 'napreden' || h === 'postapka' || h === 'zanas' || h === 'home') {
+      return h;
+    }
+    return 'home';
+  }
+
+  window.addEventListener('hashchange', () => {
+    navigateToPage(resolveInitialPage(), false);
+  });
+  window.addEventListener('popstate', () => {
+    navigateToPage(resolveInitialPage(), false);
+  });
+
+  // ------------------------------------------------------------------------
+  // 13. Stats, IndexedDB Local Sync & Service Worker Registration
+  // ------------------------------------------------------------------------
+  function populateStats() {
+    dom.countAll.textContent = DB.stats.total;
+    dom.countZbsp.textContent = DB.stats.zbsp;
+    dom.countZv.textContent = DB.stats.zv;
+    dom.countZlk.textContent = DB.stats.zlk + DB.stats.zppjrm;
+    if (dom.countKz) dom.countKz.textContent = DB.stats.kz || 0;
+
+    const totalCsvArticles =
+      Object.keys(LAWS.zbsp || {}).length +
+      Object.keys(LAWS.zv || {}).length +
+      Object.keys(LAWS.zlk || {}).length +
+      Object.keys(LAWS.zppjrm || {}).length +
+      Object.keys(LAWS.kz || {}).length;
+
+    if (dom.homeStatTotal) dom.homeStatTotal.textContent = DB.stats.total;
+    if (dom.homeStatLaws) dom.homeStatLaws.textContent = totalCsvArticles;
+    if (dom.homeTagZbsp) dom.homeTagZbsp.textContent = DB.stats.zbsp;
+    if (dom.homeTagZv) dom.homeTagZv.textContent = DB.stats.zv;
+    if (dom.homeTagZlk) dom.homeTagZlk.textContent = DB.stats.zlk + DB.stats.zppjrm;
+    if (dom.homeTagKz) dom.homeTagKz.textContent = DB.stats.kz || 0;
+
+    if (ADV && ADV.stats) {
+      if (dom.homeAdvTagZbsp) dom.homeAdvTagZbsp.textContent = ADV.stats.zbsp;
+      if (dom.homeAdvTagZv) dom.homeAdvTagZv.textContent = ADV.stats.zv;
+      if (dom.homeAdvTagZlk) dom.homeAdvTagZlk.textContent = ADV.stats.zlk + ADV.stats.zppjrm;
+      if (dom.homeAdvTagKz) dom.homeAdvTagKz.textContent = ADV.stats.kz || 0;
+      if (dom.advCountAll) dom.advCountAll.textContent = ADV.stats.total;
+      if (dom.advCountZbsp) dom.advCountZbsp.textContent = ADV.stats.zbsp;
+      if (dom.advCountZv) dom.advCountZv.textContent = ADV.stats.zv;
+      if (dom.advCountZlk) dom.advCountZlk.textContent = ADV.stats.zlk + ADV.stats.zppjrm;
+      if (dom.advCountKz) dom.advCountKz.textContent = ADV.stats.kz || 0;
+      if (dom.advSubtitle) dom.advSubtitle.textContent = `Целосни бази • ${ADV.stats.total} членови`;
+    }
+
+    if (GUIDES) {
+      const izraziCount = GUIDES.izrazi?.items?.length || 0;
+      const postapkaCount = GUIDES.postapka?.sections?.length || 0;
+      const totalParts = postapkaCount + (izraziCount > 0 ? 1 : 0);
+      if (dom.homeIzraziCount) dom.homeIzraziCount.textContent = izraziCount;
+      if (dom.homePostapkaCount) dom.homePostapkaCount.textContent = postapkaCount;
+      if (dom.postapkaSubtitle) dom.postapkaSubtitle.textContent = `Прирачник • ${totalParts} целини`;
+    }
+
+    if (dom.aboutVersion) {
+      renderAboutVersion();
+    }
+    updateHomeFavLabel();
+
+    dom.infoStatsGrid.innerHTML = `
+      <div class="stat-tile">
+        <div class="stat-val">${DB.stats.total}</div>
+        <div class="stat-lbl">Одредби во потсетник</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-val">${totalCsvArticles}</div>
+        <div class="stat-lbl">Оригинални членови (CSV)</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-val">${DB.stats.withBan}</div>
+        <div class="stat-lbl">Со забрана (3–12м)</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-val">${DB.stats.withSeizure}</div>
+        <div class="stat-lbl">Одземање 30 дена</div>
+      </div>
+    `;
+  }
+
+  function syncToIndexedDB() {
+    if (!('indexedDB' in window)) return;
+    try {
+      const req = indexedDB.open('PotsetnikMVR_LocalDB', 1);
+      req.onupgradeneeded = (ev) => {
+        const idb = ev.target.result;
+        if (!idb.objectStoreNames.contains('meta')) idb.createObjectStore('meta', { keyPath: 'key' });
+        if (!idb.objectStoreNames.contains('potsetnik')) idb.createObjectStore('potsetnik', { keyPath: 'id' });
+        if (!idb.objectStoreNames.contains('laws')) idb.createObjectStore('laws', { keyPath: 'id' });
+      };
+      req.onsuccess = (ev) => {
+        const idb = ev.target.result;
+        const txCheck = idb.transaction('meta', 'readonly');
+        const getVer = txCheck.objectStore('meta').get('version');
+        getVer.onsuccess = () => {
+          if (getVer.result && getVer.result.value === DB.version) {
+            dom.idbStatusNote.textContent =
+              `Локална база v${DB.version} е активна и зачувана во меморијата на телефонот (IndexedDB). Работи 100% без интернет. Закони и измени согласно 01.01.2027 година.`;
+            return;
+          }
+          const tx = idb.transaction(['meta', 'potsetnik', 'laws'], 'readwrite');
+          const pStore = tx.objectStore('potsetnik');
+          const lStore = tx.objectStore('laws');
+          for (const item of DB.items) pStore.put(item);
+          for (const [lawCode, map] of Object.entries(LAWS)) {
+            for (const [artKey, artVal] of Object.entries(map)) {
+              lStore.put({ id: `${lawCode}:${artKey}`, lawCode, artKey, ...artVal });
+            }
+          }
+          tx.objectStore('meta').put({ key: 'version', value: DB.version, syncedAt: new Date().toISOString() });
+          tx.oncomplete = () => {
+            dom.idbStatusNote.textContent =
+              `Локална база v${DB.version} е активна и зачувана во меморијата на телефонот (IndexedDB). Работи 100% без интернет. Закони и измени согласно 01.01.2027 година.`;
+          };
+        };
+      };
+    } catch {}
+  }
+
+  let swVersionInfo = { version: 'v2026-30', buildDate: '14-Dec-2026' };
+
+  function renderAboutVersion() {
+    if (!dom.aboutVersion) return;
+    dom.aboutVersion.textContent =
+      `Верзија ${DB.version} • ${swVersionInfo.version} (${swVersionInfo.buildDate}) • Локална офлајн PWA апликација`;
+  }
+
+  function syncSwVersionFromCache() {
+    if ('caches' in window) {
+      caches.keys().then((keys) => {
+        const matched = keys
+          .map((k) => k.match(/^potsetnik-mvr-(v\d+-\d+)$/i))
+          .filter(Boolean)
+          .map((m) => m[1]);
+        if (matched.length > 0) {
+          matched.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+          swVersionInfo.version = matched[matched.length - 1];
+          renderAboutVersion();
+        }
+      }).catch(() => {});
+    }
+  }
+
+  function requestSwVersion(reg) {
+    try {
+      const worker = (reg && (reg.active || reg.waiting || reg.installing)) || navigator.serviceWorker.controller;
+      if (worker) worker.postMessage({ type: 'GET_SW_VERSION' });
+    } catch {}
+  }
+
+  function registerServiceWorker() {
+    syncSwVersionFromCache();
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'SW_VERSION_INFO') {
+          if (event.data.version) swVersionInfo.version = event.data.version;
+          if (event.data.buildDate) swVersionInfo.buildDate = event.data.buildDate;
+          renderAboutVersion();
+        }
+      });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        syncSwVersionFromCache();
+        requestSwVersion();
+      });
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        dom.dbStatusEls.forEach((el) => {
+          el.textContent = 'Офлајн • Локална база';
+        });
+        requestSwVersion(reg);
+        navigator.serviceWorker.ready.then((readyReg) => {
+          syncSwVersionFromCache();
+          requestSwVersion(readyReg);
+        }).catch(() => {});
+      }).catch(() => {});
+    }
+  }
+
+  // Android Chrome install prompt capture
+  let deferredInstallPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    dom.btnInstallPwa.hidden = false;
+  });
+
+  dom.btnInstallPwa.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    dom.btnInstallPwa.hidden = true;
+  });
+
+  // ------------------------------------------------------------------------
+  // 13. Event Listeners
+  // ------------------------------------------------------------------------
+  function toggleAllCategories(container, collapsedSet) {
+    const sections = container.querySelectorAll('section.category-group[data-cat-key]');
+    if (!sections.length) return;
+
+    const allCollapsed = Array.from(sections).every((sec) => sec.classList.contains('is-collapsed'));
+    const nextCollapsed = !allCollapsed;
+
+    for (const sec of sections) {
+      const key = sec.dataset.catKey;
+      if (nextCollapsed) collapsedSet.add(key);
+      else collapsedSet.delete(key);
+      sec.classList.toggle('is-collapsed', nextCollapsed);
+      const headerBtn = sec.querySelector('.category-header');
+      if (headerBtn) headerBtn.setAttribute('aria-expanded', String(!nextCollapsed));
+    }
+
+    showToast(nextCollapsed ? 'Собрани сите категории' : 'Отворени сите категории');
+  }
+
+  let searchDebounce = null;
+  dom.searchInput.addEventListener('input', () => {
+    state.query = dom.searchInput.value;
+    if (state.query.trim()) state.collapsedCats.clear();
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(renderList, 60);
+  });
+
+  dom.btnClearSearch.addEventListener('click', () => {
+    state.query = '';
+    dom.searchInput.value = '';
+    renderList();
+    dom.searchInput.focus();
+  });
+
+  dom.lawTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('.law-tab');
+    if (!btn) return;
+    state.lawFilter = btn.dataset.law;
+    state.categoryKey = '';
+    for (const tab of dom.lawTabs.querySelectorAll('.law-tab')) {
+      const active = tab === btn;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-pressed', String(active));
+    }
+    renderList();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  dom.chipCategory.addEventListener('click', () => openCategoryDialog('potsetnik'));
+  dom.btnCategories.addEventListener('click', () => openCategoryDialog('potsetnik'));
+
+  dom.chipBan.addEventListener('click', () => {
+    state.measureFilter = state.measureFilter === 'zabrana' ? '' : 'zabrana';
+    renderList();
+  });
+
+  dom.chipSeizure.addEventListener('click', () => {
+    state.measureFilter = state.measureFilter === 'odzemanje' ? '' : 'odzemanje';
+    renderList();
+  });
+
+  dom.chipFav.addEventListener('click', () => {
+    state.onlyFavs = !state.onlyFavs;
+    renderList();
+  });
+
+  function resetAllFilters() {
+    state.query = '';
+    state.lawFilter = 'all';
+    state.categoryKey = '';
+    state.measureFilter = '';
+    state.onlyFavs = false;
+    dom.searchInput.value = '';
+    for (const tab of dom.lawTabs.querySelectorAll('.law-tab')) {
+      const active = tab.dataset.law === 'all';
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-pressed', String(active));
+    }
+    renderList();
+  }
+
+  dom.chipReset.addEventListener('click', resetAllFilters);
+  dom.btnEmptyReset.addEventListener('click', resetAllFilters);
+
+  dom.viewSwitcher.addEventListener('click', (e) => {
+    const btn = e.target.closest('.view-btn');
+    if (!btn) return;
+    const nextView = btn.dataset.view;
+    if (nextView === state.viewMode) {
+      if (nextView === 'cards' || nextView === 'table') {
+        toggleAllCategories(dom.entriesContainer, state.collapsedCats);
+      }
+      return;
+    }
+    state.viewMode = nextView;
+    try {
+      localStorage.setItem(STORAGE_VIEW, nextView);
+    } catch {}
+    renderList();
+  });
+
+  // Delegated click & keyboard handling on entries container
+  function handleEntryActivation(target) {
+    const favBtn = target.closest('[data-fav-id]');
+    if (favBtn) {
+      const id = favBtn.dataset.favId;
+      if (state.favorites.has(id)) {
+        state.favorites.delete(id);
+        showToast('Отстрането од омилени');
+      } else {
+        state.favorites.add(id);
+        showToast('Додадено во омилени ★');
+      }
+      saveFavs(state.favorites);
+      updateHomeFavLabel();
+      renderList();
+      return;
+    }
+
+    const catBtn = target.closest('[data-toggle-cat]');
+    if (catBtn) {
+      const key = catBtn.dataset.toggleCat;
+      const willCollapse = !state.collapsedCats.has(key);
+      if (willCollapse) state.collapsedCats.add(key);
+      else state.collapsedCats.delete(key);
+      const sec = catBtn.closest('section.category-group');
+      if (sec) {
+        sec.classList.toggle('is-collapsed', willCollapse);
+        catBtn.setAttribute('aria-expanded', String(!willCollapse));
+      } else {
+        renderList();
+      }
+      return;
+    }
+
+    const card = target.closest('[data-open-id]');
+    if (card) {
+      const item = indexedItems.find(i => i.id === card.dataset.openId);
+      if (item) renderReminderInModal(item, false);
+    }
+  }
+
+  dom.entriesContainer.addEventListener('click', (e) => handleEntryActivation(e.target));
+  dom.entriesContainer.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      const card = e.target.closest('[data-open-id]');
+      if (card && !e.target.closest('button')) {
+        e.preventDefault();
+        handleEntryActivation(card);
+      }
+    }
+  });
+
+  // ------------------------------------------------------------------------
+  // 13b. Event Listeners for Напреден потсетник (independent from Потсетник)
+  // ------------------------------------------------------------------------
+  if (dom.advSearchInput) {
+    let advSearchDebounce = null;
+    dom.advSearchInput.addEventListener('input', () => {
+      advState.query = dom.advSearchInput.value;
+      if (advState.query.trim()) advState.collapsedCats.clear();
+      clearTimeout(advSearchDebounce);
+      advSearchDebounce = setTimeout(renderAdvList, 80);
+    });
+
+    dom.advBtnClearSearch.addEventListener('click', () => {
+      advState.query = '';
+      dom.advSearchInput.value = '';
+      renderAdvList();
+      dom.advSearchInput.focus();
+    });
+
+    dom.advLawTabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('.law-tab');
+      if (!btn) return;
+      advState.lawFilter = btn.dataset.law;
+      advState.categoryKey = '';
+      for (const tab of dom.advLawTabs.querySelectorAll('.law-tab')) {
+        const active = tab === btn;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-pressed', String(active));
+      }
+      renderAdvList();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    dom.advChipCategory.addEventListener('click', () => openCategoryDialog('napreden'));
+    dom.advBtnCategories.addEventListener('click', () => openCategoryDialog('napreden'));
+
+    dom.advChipFines.addEventListener('click', () => {
+      advState.onlyFines = !advState.onlyFines;
+      renderAdvList();
+    });
+
+    dom.advChipBan.addEventListener('click', () => {
+      advState.onlyBan = !advState.onlyBan;
+      renderAdvList();
+    });
+
+    dom.advChipFav.addEventListener('click', () => {
+      advState.onlyFavs = !advState.onlyFavs;
+      renderAdvList();
+    });
+
+    function resetAllAdvFilters() {
+      advState.query = '';
+      advState.lawFilter = 'all';
+      advState.categoryKey = '';
+      advState.onlyFines = false;
+      advState.onlyBan = false;
+      advState.onlyFavs = false;
+      dom.advSearchInput.value = '';
+      for (const tab of dom.advLawTabs.querySelectorAll('.law-tab')) {
+        const active = tab.dataset.law === 'all';
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-pressed', String(active));
+      }
+      renderAdvList();
+    }
+
+    dom.advChipReset.addEventListener('click', resetAllAdvFilters);
+    dom.advBtnEmptyReset.addEventListener('click', resetAllAdvFilters);
+
+    dom.advViewSwitcher.addEventListener('click', (e) => {
+      const btn = e.target.closest('.view-btn');
+      if (!btn) return;
+      const nextView = btn.dataset.view;
+      if (nextView === advState.viewMode) {
+        if (nextView === 'cards' || nextView === 'table') {
+          toggleAllCategories(dom.advEntriesContainer, advState.collapsedCats);
+        }
+        return;
+      }
+      advState.viewMode = nextView;
+      try {
+        localStorage.setItem(STORAGE_ADV_VIEW, nextView);
+      } catch {}
+      renderAdvList();
+    });
+
+    function handleAdvEntryActivation(target) {
+      const favBtn = target.closest('[data-adv-fav-id]');
+      if (favBtn) {
+        const id = favBtn.dataset.advFavId;
+        if (advState.favorites.has(id)) {
+          advState.favorites.delete(id);
+          showToast('Отстрането од омилени');
+        } else {
+          advState.favorites.add(id);
+          showToast('Додадено во омилени ★');
+        }
+        saveFavSet(STORAGE_ADV_FAVS, advState.favorites);
+        renderAdvList();
+        return;
+      }
+
+      const catBtn = target.closest('[data-adv-toggle-cat]');
+      if (catBtn) {
+        const key = catBtn.dataset.advToggleCat;
+        const willCollapse = !advState.collapsedCats.has(key);
+        if (willCollapse) advState.collapsedCats.add(key);
+        else advState.collapsedCats.delete(key);
+        const sec = catBtn.closest('section.category-group');
+        if (sec) {
+          sec.classList.toggle('is-collapsed', willCollapse);
+          catBtn.setAttribute('aria-expanded', String(!willCollapse));
+        } else {
+          renderAdvList();
+        }
+        return;
+      }
+
+      const card = target.closest('[data-adv-open-id]');
+      if (card) {
+        const item = indexedAdvItems.find(i => i.id === card.dataset.advOpenId);
+        if (item) renderAdvancedInModal(item, false);
+      }
+    }
+
+    dom.advEntriesContainer.addEventListener('click', (e) => handleAdvEntryActivation(e.target));
+    dom.advEntriesContainer.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        const card = e.target.closest('[data-adv-open-id]');
+        if (card && !e.target.closest('button')) {
+          e.preventDefault();
+          handleAdvEntryActivation(card);
+        }
+      }
+    });
+  }
+
+  // Inside Law Reader Modal: Jump to Stav & Cross-Reference links
+  dom.lawDialogBody.addEventListener('click', (e) => {
+    const jumpBtn = e.target.closest('[data-jump-target]');
+    if (jumpBtn) {
+      const el = document.getElementById(jumpBtn.dataset.jumpTarget);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    const refBtn = e.target.closest('[data-ref-law]');
+    if (refBtn) {
+      const refLaw = refBtn.dataset.refLaw;
+      const refKey = refBtn.dataset.refKey;
+      // Save current state to history stack
+      if (state.currentDialogItemId && state.currentDialogSource === 'napreden') {
+        state.dialogHistory.push({ type: 'advItem', id: state.currentDialogItemId });
+      } else if (state.currentDialogItemId) {
+        state.dialogHistory.push({ type: 'item', id: state.currentDialogItemId });
+      } else {
+        state.dialogHistory.push({
+          type: 'titleOnly',
+          title: dom.lawDialogTitle.textContent,
+          pill: dom.lawDialogLawPill.textContent,
+          pillLaw: dom.lawDialogLawPill.dataset.law || '',
+          html: dom.lawDialogBody.innerHTML,
+          copyText: state.currentDialogCopyText
+        });
+      }
+      renderCrossRefArticle(refLaw, refKey);
+    }
+  });
+
+  dom.btnLawBack.addEventListener('click', () => {
+    const prev = state.dialogHistory.pop();
+    if (!prev) return;
+    if (prev.type === 'advItem') {
+      const item = indexedAdvItems.find(i => i.id === prev.id);
+      if (item) renderAdvancedInModal(item, true);
+    } else if (prev.type === 'item') {
+      const item = indexedItems.find(i => i.id === prev.id);
+      if (item) renderReminderInModal(item, true);
+    } else {
+      state.currentDialogItemId = null;
+      state.currentDialogSource = null;
+      dom.btnLawBack.hidden = state.dialogHistory.length === 0;
+      dom.lawDialogTitle.textContent = prev.title;
+      dom.lawDialogLawPill.textContent = prev.pill;
+      dom.lawDialogLawPill.dataset.law = prev.pillLaw || '';
+      dom.lawDialogBody.innerHTML = prev.html;
+      state.currentDialogCopyText = prev.copyText;
+      updateDialogFavButton();
+    }
+  });
+
+  dom.btnFontDown.addEventListener('click', () => {
+    if (state.fontStep > 0) {
+      state.fontStep--;
+      applyFontSize();
+    }
+  });
+
+  dom.btnFontUp.addEventListener('click', () => {
+    if (state.fontStep < FONT_SIZES.length - 1) {
+      state.fontStep++;
+      applyFontSize();
+    }
+  });
+
+  dom.btnDialogFav.addEventListener('click', () => {
+    const id = state.currentDialogItemId;
+    if (!id || !state.currentDialogSource) return;
+    if (state.currentDialogSource === 'napreden') {
+      if (advState.favorites.has(id)) {
+        advState.favorites.delete(id);
+        showToast('Отстрането од омилени');
+      } else {
+        advState.favorites.add(id);
+        showToast('Додадено во омилени ★');
+      }
+      saveFavSet(STORAGE_ADV_FAVS, advState.favorites);
+      updateDialogFavButton();
+      renderAdvList();
+      return;
+    }
+
+    if (state.favorites.has(id)) {
+      state.favorites.delete(id);
+      showToast('Отстрането од омилени');
+    } else {
+      state.favorites.add(id);
+      showToast('Додадено во омилени ★');
+    }
+    saveFavs(state.favorites);
+    updateHomeFavLabel();
+    updateDialogFavButton();
+    renderList();
+  });
+
+  dom.btnCopyArticle.addEventListener('click', () => {
+    if (state.currentDialogCopyText) {
+      copyText(state.currentDialogCopyText, 'Текстот од законот е копиран!');
+    }
+  });
+
+  // Category dialog selection
+  dom.catDialogBody.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pick-cat]');
+    if (!btn) return;
+    if (state.catDialogMode === 'napreden') {
+      advState.categoryKey = btn.dataset.pickCat;
+      dom.catDialog.close();
+      renderAdvList();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    state.categoryKey = btn.dataset.pickCat;
+    dom.catDialog.close();
+    renderList();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  // Theme toggles across all pages
+  dom.themeButtons.forEach((btn) => {
+    btn.addEventListener('click', toggleColorScheme);
+  });
+
+  // In-app document reader font controls (A− / 100% / A+)
+  dom.docFontDownBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (guideState.docFontStep > 0) {
+        guideState.docFontStep--;
+        applyDocFontSize();
+        showToast(`Големина на текст: ${DOC_FONT_STEPS[guideState.docFontStep].pct}`);
+      }
+    });
+  });
+
+  dom.docFontUpBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (guideState.docFontStep < DOC_FONT_STEPS.length - 1) {
+        guideState.docFontStep++;
+        applyDocFontSize();
+        showToast(`Големина на текст: ${DOC_FONT_STEPS[guideState.docFontStep].pct}`);
+      }
+    });
+  });
+
+  dom.docFontResetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      guideState.docFontStep = 1;
+      applyDocFontSize();
+      showToast('Стандардна големина (100%)');
+    });
+  });
+
+  // Постапка на УПС и поважни изрази search, section chips & reset
+  if (dom.postapkaSearchInput) {
+    let postapkaDebounce = null;
+    dom.postapkaSearchInput.addEventListener('input', () => {
+      guideState.postapkaQuery = dom.postapkaSearchInput.value;
+      clearTimeout(postapkaDebounce);
+      postapkaDebounce = setTimeout(renderPostapka, 60);
+    });
+    dom.postapkaBtnClear.addEventListener('click', () => {
+      guideState.postapkaQuery = '';
+      dom.postapkaSearchInput.value = '';
+      renderPostapka();
+      dom.postapkaSearchInput.focus();
+    });
+    dom.postapkaChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-postapka-sec]');
+      if (!btn) return;
+      guideState.postapkaSectionId = btn.dataset.postapkaSec;
+      renderPostapka();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    dom.postapkaBtnReset.addEventListener('click', () => {
+      guideState.postapkaQuery = '';
+      guideState.postapkaSectionId = '';
+      dom.postapkaSearchInput.value = '';
+      renderPostapka();
+    });
+  }
+
+  // Page navigation triggers ([data-go-page]) & Home Quick Shortcuts
+  document.addEventListener('click', (e) => {
+    const copyEmailBtn = e.target.closest('[data-copy-email]');
+    if (copyEmailBtn) {
+      const email = copyEmailBtn.dataset.copyEmail;
+      copyText(email, `Копирано: ${email}`);
+      return;
+    }
+
+    const navTrigger = e.target.closest('[data-go-page]');
+    if (navTrigger) {
+      navigateToPage(navTrigger.dataset.goPage, true);
+      return;
+    }
+
+    const quickLaw = e.target.closest('[data-quick-law]');
+    if (quickLaw) {
+      state.query = '';
+      dom.searchInput.value = '';
+      state.lawFilter = quickLaw.dataset.quickLaw;
+      state.categoryKey = '';
+      state.measureFilter = '';
+      state.onlyFavs = false;
+      syncLawTabsDom();
+      renderList();
+      navigateToPage('potsetnik', true);
+      return;
+    }
+
+    const quickMeasure = e.target.closest('[data-quick-measure]');
+    if (quickMeasure) {
+      state.query = '';
+      dom.searchInput.value = '';
+      state.lawFilter = 'all';
+      state.categoryKey = '';
+      state.measureFilter = quickMeasure.dataset.quickMeasure;
+      state.onlyFavs = false;
+      syncLawTabsDom();
+      renderList();
+      navigateToPage('potsetnik', true);
+      return;
+    }
+
+    const quickFav = e.target.closest('[data-quick-fav]');
+    if (quickFav) {
+      state.query = '';
+      dom.searchInput.value = '';
+      state.lawFilter = 'all';
+      state.categoryKey = '';
+      state.measureFilter = '';
+      state.onlyFavs = true;
+      syncLawTabsDom();
+      renderList();
+      navigateToPage('potsetnik', true);
+    }
+  });
+
+  // Scroll-to-top FAB visibility
+  let scrollTick = false;
+  window.addEventListener('scroll', () => {
+    if (scrollTick) return;
+    scrollTick = true;
+    requestAnimationFrame(() => {
+      dom.btnScrollTop.hidden = window.scrollY < 380;
+      scrollTick = false;
+    });
+  }, { passive: true });
+
+  dom.btnScrollTop.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  // ------------------------------------------------------------------------
+  // 14. Init
+  // ------------------------------------------------------------------------
+  applyFontSize();
+  applyDocFontSize();
+  populateStats();
+  renderList();
+  navigateToPage(resolveInitialPage(), false);
+  syncToIndexedDB();
+  registerServiceWorker();
+})();

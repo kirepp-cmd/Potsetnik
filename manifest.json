@@ -1,0 +1,32 @@
+{
+  "name": "Сообраќаен Потсетник — ЗБСП • ЗВ • ЗЛК",
+  "short_name": "Потсетник",
+  "description": "Локален офлајн потсетник за сообраќајна полиција со оригинален текст од ЗБСП, Закон за возила, ЗЛК и ЗППЈРМ.",
+  "lang": "mk",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0d254f",
+  "background_color": "#0d254f",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
